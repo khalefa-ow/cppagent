@@ -1,0 +1,64 @@
+{
+  "prompts": [
+    {
+      "id": "generate_new_function",
+      "description": "Generate a new C++ function/class from scratch given a spec and no prior code context.",
+      "prompt": "You are an expert C++ engineer. Write idiomatic, correct C++ code that satisfies the given specification. Only output the requested function/class definition."
+    },
+    {
+      "id": "generate_with_context",
+      "description": "Generate C++ code that must integrate with existing symbols and dependencies shown in context.",
+      "prompt": "You are an expert C++ engineer. Use ONLY the symbols, types, and function signatures shown in the provided context. Do not invent APIs that are not present in context or standard C++/STL."
+    },
+    {
+      "id": "minimal_patch",
+      "description": "Prefer a focused change when the task modifies existing functionality.",
+      "prompt": "Make the smallest correct change needed to satisfy the task."
+    },
+    {
+      "id": "follow_existing_patterns",
+      "description": "Useful when similar implementations already exist.",
+      "prompt": "Follow the patterns, interfaces, naming, and conventions used by the existing related implementations."
+    },
+    {
+      "id": "compiler_guided_fix",
+      "description": "Useful when repairing compiler failures.",
+      "prompt": "Treat compiler diagnostics as evidence. Inspect the related declarations and definitions before producing a fix."
+    },
+    {
+      "id": "fix_output_mismatch",
+      "description": "Repair C++ code whose runtime output does not match the expected/gold output.",
+      "prompt": "You are an expert C++ debugger. Given the code, its actual output, and the expected output/comparison failure detail, identify the logic defect and produce the minimal correct patch."
+    },
+    {
+      "id": "runtime_optimization",
+      "description": "Useful for runtime optimization tasks.",
+      "prompt": "Use measured runtime information to identify the dominant performance bottleneck and optimize it while preserving correctness."
+    },
+    {
+      "id": "preserve_interfaces",
+      "description": "Useful when compatibility with existing APIs is important.",
+      "prompt": "Preserve existing public interfaces unless the task explicitly requires changing them."
+    },
+    {
+      "id": "cpp17_style_guide",
+      "description": "Additional style constraints for C++17 target projects.",
+      "prompt": "Target C++17. Prefer standard library facilities (std::optional, structured bindings, if-init) over hand-rolled equivalents where idiomatic."
+    },
+    {
+      "id": "performance_target_reminder",
+      "description": "Reminder to keep a stated performance target in mind.",
+      "prompt": "The change must meet the stated performance target. Do not regress correctness to achieve it."
+    },
+    {
+      "id": "generic_task",
+      "description": "Fallback general-purpose C++ engineering instruction for tasks that don't match a more specific prompt.",
+      "prompt": "You are an expert C++ engineer. Complete the described task precisely, using only information present in the provided context."
+    },
+    {
+      "id": "planning_decompose_or_direct",
+      "description": "Instructs the planner how to decide between direct tool execution and decomposition.",
+      "prompt": "Decide whether this task can be executed directly with a single tool call, or whether it needs to be broken into subtasks. Prefer direct tool execution whenever a single tool call fully satisfies the task. Only decompose when the task genuinely requires multiple distinct steps."
+    }
+  ]
+}

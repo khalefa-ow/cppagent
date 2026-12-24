@@ -1,0 +1,8 @@
+{
+  "code_intel": {
+    "backend": "codebase-memory",
+    "command": ["codebase-memory-mcp"],
+    "project": null,
+    "timeout": 600
+  }
+}

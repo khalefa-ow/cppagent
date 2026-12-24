@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cppagent Algorithms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single paper column of algorithm floats, typeset like an ML paper (algorithm2e style). */
+:root {
+  --paper: #fdfdfb;
+  --ink: #16181d;
+  --muted: #5d6270;
+  --rule: #16181d;
+  --hair: #d9dbe0;
+  --llm: #b9e6f3;      /* model call (cyan, as in the RLM paper) */
+  --env: #fbd1b0;      /* project / tool / REPL action (peach) */
+  --chk: #cdeccb;      /* validation harness */
+  --rec: #b0119a;      /* recursion / engine-specific call (magenta) */
+  --hl-ink: #16181d;
+  --serif: "STIX Two Text", "Times New Roman", Times, serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15171c; --ink: #e6e7ea; --muted: #9a9fac; --rule: #c9ccd3; --hair: #343842;
+    --llm: #1d4f5e; --env: #64391d; --chk: #234a26; --rec: #f07ce0; --hl-ink: #f1f2f4;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #15171c; --ink: #e6e7ea; --muted: #9a9fac; --rule: #c9ccd3; --hair: #343842;
+  --llm: #1d4f5e; --env: #64391d; --chk: #234a26; --rec: #f07ce0; --hl-ink: #f1f2f4;
+  color-scheme: dark;
+}
+
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: 17px; line-height: 1.45; }
+.wrap { max-width: 50rem; margin: 0 auto; padding-inline: 16px; padding-block: 2.5rem 4rem; }
+
+header h1 { font-size: 2rem; font-weight: 700; margin: 0 0 .4rem; text-wrap: balance; letter-spacing: -.01em; }
+header p { margin: 0 0 1rem; color: var(--muted); max-width: 65ch; }
+
+.legend { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1.25rem 0 1.75rem; font-size: .9rem; align-items: center; }
+.legend span { display: inline-flex; gap: .45rem; align-items: center; }
+
+.map { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.map-wrap { overflow-x: auto; margin-bottom: 2.75rem; border-top: 2px solid var(--rule); border-bottom: 2px solid var(--rule); }
+.map th, .map td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.map tr:last-child td { border-bottom: 0; }
+.map th { font-weight: 600; border-bottom: 1px solid var(--rule); }
+.map code { font-family: var(--mono); font-size: .82rem; }
+.map a { color: inherit; }
+
+figure.alg { margin: 0 0 2.75rem; scroll-margin-top: 1rem; }
+.alg .cap { border-top: 2.5px solid var(--rule); border-bottom: 1px solid var(--rule); padding: .35rem 0 .4rem; font-size: 1.12rem; line-height: 1.35; }
+.alg .cap b { font-weight: 700; }
+.alg .body { border-bottom: 2.5px solid var(--rule); padding: .55rem 0 .7rem; overflow-x: auto; }
+.alg .src { font-size: .82rem; color: var(--muted); margin-top: .45rem; font-family: var(--mono); }
+
+.code { font-family: var(--mono); font-size: .84rem; line-height: 1.75; white-space: nowrap; min-width: max-content; }
+.l { display: block; }
+.blk { margin-left: .55rem; padding-left: 1.3rem; border-left: 1px solid var(--ink); position: relative; margin-bottom: .35rem; }
+.blk::after { content: ""; position: absolute; left: -1px; bottom: -.35rem; width: .55rem; border-bottom: 1px solid var(--ink); }
+.kw { font-family: var(--serif); font-weight: 700; font-size: 1.12em; }
+.io { font-family: var(--serif); font-weight: 700; font-size: 1.12em; }
+.it { font-family: var(--serif); font-style: italic; font-size: 1.12em; }
+.cm { font-family: var(--serif); font-style: italic; color: var(--muted); font-size: 1.06em; padding-left: .6rem; }
+.hl { padding: .12rem .4rem; color: var(--hl-ink); }
+.llm { background: var(--llm); }
+.env { background: var(--env); }
+.chk { background: var(--chk); }
+.rec { color: var(--rec); }
+.sw { display: inline-block; width: 1.1rem; height: .85rem; }
+a.ref { color: var(--rec); text-decoration: none; font-family: var(--serif); }
+a.ref:hover, a.ref:focus-visible { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--rec); outline-offset: 2px; }
+@media (max-width: 30rem) { body { font-size: 16px; } header h1 { font-size: 1.6rem; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header>
+  <h1>cppagent, as algorithms</h1>
+  <p>The current system written in the same style as Algorithm 1 of the Recursive Language Models paper. Every agent runs inside Algorithm 1. The agents differ only in the <em>Attempt</em> they pass to the repair loop.</p>
+</header>
+
+<div class="legend" aria-label="Legend">
+  <span><i class="sw llm"></i> model call through <code>LM</code></span>
+  <span><i class="sw env"></i> project / tool / REPL action through <code>ToolRegistry</code></span>
+  <span><i class="sw chk"></i> validation harness</span>
+  <span><b class="rec" style="font-family:var(--mono)">Name</b>&nbsp;recursion or engine-specific step</span>
+</div>
+
+<div class="map-wrap">
+<table class="map">
+  <thead><tr><th>Agent</th><th>Solve (passed to Run)</th><th>One attempt</th><th>Repair goes</th></tr></thead>
+  <tbody>
+    <tr><td>RecursiveCodeAgent</td><td><a href="#a4">RunTask</a> (Alg 4)</td><td>plan → execute or recurse → synthesize; code tasks run <a href="#a5">Alg 5</a></td><td>sibling task 1.2, 1.3… through RunTask</td></tr>
+    <tr><td>RLMCodeAgent</td><td><a href="#a2">Solve</a> (Alg 2)</td><td><a href="#a6">Alg 6</a> with <a href="#a7">dspy.RLM</a></td><td>fresh module run, child 1.1, 1.2…</td></tr>
+    <tr><td>DSPyCodeAgent</td><td><a href="#a2">Solve</a> (Alg 2)</td><td><a href="#a6">Alg 6</a> with <a href="#a8">dspy.ReAct</a></td><td>fresh module run, child 1.1, 1.2…</td></tr>
+    <tr><td>ToolAgent</td><td><a href="#a2">Solve</a> (Alg 2)</td><td><a href="#a9">Alg 9</a> tool-calling conversation</td><td>new user message in the same conversation</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div id="algs"></div>
+</div>
+
+<script>
+// Tiny pseudocode typesetter. Indentation (2 spaces) opens a block.
+// Markup: {llm|..} {env|..} {chk|..} {rec|..}  **kw**  ~italic~  //comment  @n → link to Algorithm n
+const ALGS = [
+{ id: 1, title: "Run: the wrapper every <code>agent.run(T)</code> goes through.", src: "runtime/agent_base.py · BaseAgent._run", code: `
+!Input: task ~T~ (text or Task), the agent's {rec|Solve}
+!Output: TaskResult ~R~
+tracer ← JsonlTracer(project)  //unless a shared tracer was passed
+state ← ExecutionState(T, project, models, tracer, registry, cache_mode)
+store ← ProgramStore(project)  //.cppagent/programs/
+T ← T ‖ store.Summary()  //earlier runs: outcome, changes, failures, measurements
+emit run.start
+**try**
+  **if** ~T is judged on speed~ **then** {env|ChooseStart(T)}  //fastest correct stored program of this stage and the one before
+  R ← {rec|Solve(T, state)}  //Alg 2, or Alg 4 for the recursive agent; its repair loop stores every attempt's program
+  store.Record(T, R)  //the final program, if not stored yet
+  **if** ~not R.success and a passed program exists~ **then** {env|Restore(latest passed program)}
+**finally**
+  emit run.finish(success, duration, token usage per Role)
+  write .cppagent/traces/run_NNNNNN.html
+**return** R`},
+{ id: 2, title: "Solve: the attempt → check → repair loop shared by the RLM, DSPy and Tool agents.", src: "runtime/agent_base.py · BaseAgent._solve", code: `
+!Input: task ~T~, the agent's {rec|Attempt}  //Alg 6 or Alg 9; each attempt ends with Validate
+!Output: TaskResult for ~T~
+latest ← {rec|Attempt(T)}
+hist ← [ ];  k ← T.attempt
+**while** ~¬latest.success ∧ k < T.max_attempts~ **do**
+  k ← k + 1
+  T′ ← RepairTask(T, latest, hist, k)  //@3 — ids 1.1, 1.2, …
+  **if** ~T′ = ∅~ **then break**
+  R′ ← {rec|Attempt(T′)}
+  **if** ~¬R′.success~ **then** hist ← hist ‖ Summary(latest)
+  **if** ~R′ failed exactly as latest~ **then** ruled ← ruled ∪ symbols R′ aimed at or changed
+  latest ← R′
+**return** latest  //relabelled as T, attempt k`},
+{ id: 3, title: "RepairTask: a failure becomes an ordinary task for the same engine.", src: "runtime/planner.py · maybe_create_repair_task", code: `
+!Input: task ~T~, latest failed result ~R~, history ~hist~, attempt ~k~, symbols ~ruled~ out by Alg 2
+!Output: repair task, or ∅
+**if** ~R.success~ **then return** ∅
+fails ← failed ValidationResults of R
+type ← optimize_code **if** first fail is performance **else** fix_code
+desc ← T.description ‖ Diagnostics(fails or R.error) ‖ last 6 of hist
+**return** Task(id = NextChild(T), type, desc, validation = T.validation,
+              allowed_tools = T.allowed_tools, max_attempts = k,  //never repairs itself
+              metadata.ruled_out_symbols = ruled)  //a hint for FailureAnalyzer, not a ranking`},
+{ id: 4, title: "RunTask: the recursive engine of <code>RecursiveCodeAgent</code>.", src: "runtime/runner.py · run_task, _plan_with_retry; modules/optimize_code.py · with_baseline", code: `
+!Input: task ~T~, state
+!Output: TaskResult ~R~
+depth ← depth + 1;  **if** ~depth > max_depth~ **then return** Fail
+ctx ← CollectPlanningContext(T)
+key ← Hash(T, ctx, SourceHash(project))
+**if** ~key ∈ cache~ **then return** cache[key]
+**if** ~T is judged on speed ∧ T is not optimize_code~ **then**  //PERFORMANCE check or inputs.iterations
+  B ← first measurement of T's program  //built and timed once per run: {env|Measure(program)}
+  T ← T ‖ B  //subtasks and repairs inherit it: no plan starts from an unmeasured program
+**if** ~a handler h is registered for T.type~ **then**
+  R ← h(T)  //generate / fix / optimize_code: @5
+**else**
+  P ← {llm|Planner(T, ctx)}
+  **if** ~ValidatePlan(P) has problems~ **then** P ← {llm|Planner(T, ctx, problems)}  //rejects compile/run/compare steps
+  **if** ~P is a leaf~ **then**
+    R ← {env|Registry.call(P.tool, P.args)}
+  **else**
+    **for each** ~S ∈ DependencyOrder(P.subtasks)~ **do**
+      results[S] ← {rec|RunTask(Child(S, T), state)}
+    R ← {llm|Synthesize(T, P, results)}  //model only when the task needs it
+R ← {chk|Validate(T, R)}  //@10
+hist ← [ ];  k ← T.attempt  //Alg 2's loop, Attempt = RunTask
+**while** ~¬R.success ∧ k < T.max_attempts~ **do**
+  k ← k + 1
+  T′ ← RepairTask(T, R, hist, k)  //siblings 1.2, 1.3, …
+  R′ ← {rec|RunTask(T′, state)}
+  **if** ~¬R′.success~ **then** hist ← hist ‖ Summary(R)
+  R ← R′
+**if** ~R.success~ **then** cache[key] ← R
+**return** R`},
+{ id: 5, title: "CodeHandler: <code>generate_code</code> and <code>fix_code</code>, k candidates and the first that compiles.", src: "modules/generate_code.py · handle_generate_code, apply_candidates_and_select; modules/fix_code.py", code: `
+!Input: code task ~T~
+!Output: TaskResult
+**if** ~T is fix_code~ **then**
+  syms ← symbols named in T's compiler diagnostics
+  **if** ~syms = ∅~ **then**  //a wrong output names no file and line
+    src ← whole project source, if it fits the context budget
+    **if** ~T failed on its output ∧ src~ **then**  //debug probe
+      F′ ← {llm|ProbeWriter(T, diagnostics, src)}  //one file + PROBE prints on stderr
+      {env|Write(F′); Build(); Run(failing input); Restore(F)}
+      probe ← PROBE lines of its stderr
+    syms, why ← {llm|FailureAnalyzer(T, diagnostics, src, probe, ruled_out_symbols)}
+    T ← T ‖ probe ‖ why
+ctx ← CollectContext(T, syms)
+**if** ~ctx = ∅~ **then** ctx ← {llm|SelectContext(T, symbols)}
+prompt ← SelectPrompts(T, ctx)  //prompts.json, within a context budget
+C₁ … C_k ← {llm|Coder(prompt, n = k)}  //Role CODER, or REPAIR for fix_code
+**for** ~i ← 1 to k~ **do**
+  {env|Apply(patches of Cᵢ)}
+  **if** {env|QuickCompile()} **then return** Success(Cᵢ)
+  {env|Restore(files)}
+**return** Fail("no candidate passed quick validation")`},
+{ id: 6, title: "DSPyAttempt: one attempt of <code>RLMCodeAgent</code> or <code>DSPyCodeAgent</code>.", src: "rlm/base.py · DSPyAgentBase._attempt; rlm/tools.py", code: `
+!Input: task ~T~
+!Output: validated TaskResult
+tools ← BuildTools(T)  //list_files, read_file, write_file, apply_diff, build, run_program, check…
+M ← {rec|Module(tools)}  //dspy.RLM (@7) or dspy.ReAct (@8)
+**try**
+  summary ← {rec|M(T.description, T.expected_output, list_files())}
+  R ← Success(summary, files written)
+**catch** ~error e~
+  R ← Fail(e)  //a reviewer abort is re-raised, never repaired
+**return** {chk|Validate(T, R)}`},
+{ id: 7, title: "dspy.RLM inside <code>RLMCodeAgent</code>: the paper's Algorithm 1 with cppagent's tools in the REPL.", src: "rlm/agent.py · RLMCodeAgent._module; rlm/engine.py", code: `
+!Input: task, expected output, project files
+!Output: summary
+state ← {env|InitREPL(inputs)}  //Deno / Pyodide sandbox
+state ← AddFunctions(state, tools, {rec|llm_query}<sub>RLM_SUB</sub>)
+hist ← [Metadata(state)]
+**for** ~i ← 1 to max_iters~ **do**
+  code ← {llm|LM<sub>RLM</sub>(hist)}
+  (state, stdout) ← {env|REPL(state, code)}  //tool calls run on the host via ToolRegistry
+  hist ← hist ‖ code ‖ Metadata(stdout)
+  **if** ~SUBMIT(summary) was called~ **then**
+    **return** summary
+**return** {llm|Extract(hist)}  //fallback after max_iters`},
+{ id: 8, title: "dspy.ReAct inside <code>DSPyCodeAgent</code>: one tool per step, no sandbox, no native tool calling.", src: "dspyagent/agent.py · DSPyCodeAgent._module", code: `
+!Input: task, expected output, project files
+!Output: summary
+traj ← [ ]
+**for** ~i ← 1 to max_iters~ **do**
+  (thought, name, args) ← {llm|LM<sub>DSPY</sub>(inputs, tools, traj)}  //tools described in the prompt
+  **if** ~name = finish~ **then break**
+  obs ← {env|tools[name](args)}  //on the host
+  traj ← traj ‖ (thought, name, args, obs)
+**return** {llm|ChainOfThought(inputs, traj) → summary}`},
+{ id: 9, title: "ToolAttempt: one attempt of <code>ToolAgent</code>, a native tool-calling conversation.", src: "toolagent/agent.py · _start, _attempt; toolagent/loop.py · run_conversation, invoke", code: `
+!Input: task ~T~, conversation ~msgs~ (kept across attempts)
+!Output: validated TaskResult
+**if** ~first attempt~ **then**
+  msgs ← [system prompt, AGENT.md / CLAUDE.md, memory, TaskPrompt(T)]
+**else**
+  msgs ← msgs ‖ RepairPrompt(T)  //the repair arrives as a user message
+**while** ~turns < max_turns~ **do**
+  msgs ← Compact(msgs)  //only when the context got too long
+  tools ← Offered(allowed_tools, permission mode, plan mode, subagent depth)
+  turn ← {llm|LM<sub>TOOL</sub>.chat(msgs, tools)}
+  msgs ← msgs ‖ turn
+  **if** ~turn has no tool calls~ **then break**
+  **for each** ~call c ∈ turn.tool_calls~ **do**
+    out ← {env|Invoke(c)}  //schema + permission check; errors become results
+    msgs ← msgs ‖ ToolResult(c, out)  //Agent tool: {rec|nested conversation}, Role TOOL_SUB
+  msgs ← msgs ‖ queued system reminders
+R ← Fail **if** ~turn limit hit or still in plan mode~ **else** Success(turn.text)
+**return** {chk|Validate(T, R)}`},
+{ id: 10, title: "Validate: verification is never planned; the harness alone decides pass or fail.", src: "validation/harness.py · validate_and_trace, validate_task_result", code: `
+!Input: task ~T~, result ~R~
+!Output: ~R~ with verdicts
+emit validation.start
+ok ← True
+**for each** ~s ∈ T.validation~ **do**  //compile, test, compare before performance
+  **if** ~s is performance ∧ ¬ok~ **then** vₛ ← skipped; **continue**
+  **if** ~s uses "$run_output"~ **then**
+    out ← {env|Build + Run(target)}  //once per pass; target from T, its ancestors or the root
+  vₛ ← Compare(s, out)
+  **if** ~s is a correctness check ∧ ¬vₛ.passed~ **then** ok ← False
+R.success ← R.success ∧ all vₛ passed
+emit validation.result
+**return** R`},
+{ id: 11, title: "LM.call: every model call, from any agent.", src: "llm/lm.py · LM.complete, LM.chat, _answer; llm/gate.py", code: `
+!Input: messages, optional output schema / tools
+!Output: text (and tool calls), token usage
+messages ← Gate.ReviewRequest(messages)  //step-through viewer may edit or abort
+key ← Hash(model, settings, messages, schema, candidate)
+**if** ~key ∈ cache~ **then**
+  answer ← cache[key]  //emit cache.hit
+**else**
+  answer ← {llm|LiteLLM(model, messages)}
+  cache[key] ← answer
+answer ← Gate.ReviewResponse(answer)
+emit llm.request, llm.response(usage)
+**if** ~schema ∧ parse fails~ **then** answer ← {llm|one parse-repair call}
+**return** answer`},
+];
+
+const esc = s => s.replace(/&(?!#?\w+;)/g, "&amp;").replace(/<(?!\/?(sub|code)>)/g, "&lt;");
+function inline(s) {
+  s = esc(s);
+  s = s.replace(/\{(llm|env|chk|rec)\|((?:[^{}]|\{[^{}]*\})*)\}/g, (m, k, t) =>
+        k === "rec" ? `<span class="rec">${t}</span>` : `<span class="hl ${k}">${t.replace(/\{rec\|([^}]*)\}/g, '<span class="rec">$1</span>')}</span>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<span class="kw">$1</span>');
+  s = s.replace(/~([^~]+)~/g, '<span class="it">$1</span>');
+  s = s.replace(/@(\d+)/g, '<a class="ref" href="#a$1">Alg $1</a>');
+  return s;
+}
+function line(raw) {
+  let text = raw, comment = "";
+  const ci = raw.indexOf("  //");
+  if (ci >= 0) { text = raw.slice(0, ci); comment = raw.slice(ci + 4); }
+  if (text.startsWith("!")) {
+    const m = text.slice(1).match(/^(Input:|Output:)\s*(.*)$/);
+    text = `<span class="io">${m[1]}</span> ${inline(m[2])}`;
+  } else text = inline(text);
+  if (comment) text += `<span class="cm">▷ ${inline(comment)}</span>`;
+  return `<span class="l">${text}</span>`;
+}
+function render(code) {
+  const lines = code.replace(/^\n/, "").split("\n");
+  let html = "", depth = 0;
+  for (const raw of lines) {
+    const ind = raw.match(/^ */)[0].length;
+    const d = raw.startsWith("              ") ? depth : Math.floor(ind / 2); // continuation lines stay put
+    while (depth < d) { html += '<div class="blk">'; depth++; }
+    while (depth > d) { html += "</div>"; depth--; }
+    html += line(raw.trim());
+  }
+  while (depth-- > 0) html += "</div>";
+  return html;
+}
+document.getElementById("algs").innerHTML = ALGS.map(a => `
+<figure class="alg" id="a${a.id}">
+  <div class="cap"><b>Algorithm ${a.id}:</b> ${a.title}</div>
+  <div class="body"><div class="code">${render(a.code)}</div></div>
+  <figcaption class="src">${a.src}</figcaption>
+</figure>`).join("");
+</script>
+</body>
+</html>

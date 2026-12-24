@@ -1,0 +1,11 @@
+{
+  "output_dir": "../.cppagent/demo/tiny_task",
+  "task": "sum_range(a, b) should return the sum of all integers from a to b, inclusive, but the program prints the wrong total for sum_range(1, 10). Find the bug and fix it without changing the function's signature.",
+  "target": "tiny_app",
+  "expected": "gold_output.txt",
+  "compare": "exact",
+  "expected_output": "Running tiny_app prints 55.",
+  "agent": "recursive",
+  "model": "deepseek/deepseek-chat",
+  "max_attempts": 3
+}

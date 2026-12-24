@@ -1,0 +1,39 @@
+[project]
+name = "cppagent"
+version = "0.1.0"
+description = "Recursive LLM-driven framework for C++ code generation, repair, and optimization"
+requires-python = ">=3.10"
+dependencies = [
+    "litellm>=1.50",
+    "pydantic>=2.6",
+    "jsonschema>=4.20",
+    "pyyaml>=6.0",
+    "tomli>=2.0; python_version < '3.11'",
+    "cpplib @ git+https://github.com/khalefa-ow/cpplib.git",
+]
+
+[project.optional-dependencies]
+rlm = [
+    "dspy>=3.4",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.14",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cppagent"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "requires_cmake: test needs a real cmake/compiler toolchain",
+    "requires_llm: test needs live LiteLLM credentials",
+]

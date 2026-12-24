@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cppagent step viewer</title>
+<style>
+[hidden] { display: none !important; }
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e2e1dc;
+  --code-bg: #f1f0ec; --ok: #1f7a4d; --ok-bg: #e3f3ea; --bad: #b3261e; --bad-bg: #fbe7e5;
+  --warn: #8a5a00; --warn-bg: #fdf1d8; --info: #2d5a9e; --info-bg: #e6eef9; --llm: #6b3fa0; --llm-bg: #f0e9f8;
+  --cur: #fff4c2; --cur-border: #d9b400;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --text: #e8e7e3; --muted: #9a9993; --border: #34332f;
+    --code-bg: #272724; --ok: #6fcf97; --ok-bg: #1d3327; --bad: #f28b82; --bad-bg: #3b1f1d;
+    --warn: #f0c36d; --warn-bg: #3a2f17; --info: #8ab4f8; --info-bg: #1c2a3f; --llm: #c5a3f0; --llm-bg: #2c2139;
+    --cur: #3a3417; --cur-border: #b39a2e;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --text: #e8e7e3; --muted: #9a9993; --border: #34332f;
+  --code-bg: #272724; --ok: #6fcf97; --ok-bg: #1d3327; --bad: #f28b82; --bad-bg: #3b1f1d;
+  --warn: #f0c36d; --warn-bg: #3a2f17; --info: #8ab4f8; --info-bg: #1c2a3f; --llm: #c5a3f0; --llm-bg: #2c2139;
+  --cur: #3a3417; --cur-border: #b39a2e;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+.mono, pre, code, .seq, .tid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex;
+  flex-direction: column; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row .grow { flex: 1 1 auto; }
+h1 { font-size: 15px; margin: 0; white-space: nowrap; }
+select, button { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+select { max-width: 100%; min-width: 0; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; }
+button.on { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+label { color: var(--muted); display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+input[type=range] { flex: 1 1 200px; min-width: 120px; accent-color: var(--info); }
+.stat { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.stat b { color: var(--text); font-weight: 600; }
+.kbd { font-size: 11px; color: var(--muted); }
+
+main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 260px 360px minmax(0, 1fr); }
+main > section { min-height: 0; overflow: auto; border-right: 1px solid var(--border); }
+main > section:last-child { border-right: 0; }
+.pane-title { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 8px 12px; font-size: 12px;
+  color: var(--muted); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border);
+  display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+
+/* task tree */
+ul.tree { list-style: none; margin: 0; padding: 4px 0 4px 12px; }
+#tree > ul.tree { padding-left: 4px; }
+.tnode { display: flex; gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: 6px; cursor: pointer;
+  border: 1px solid transparent; }
+.tnode:hover { background: var(--code-bg); }
+.tnode.cur { background: var(--cur); border-color: var(--cur-border); }
+.tnode.anc .tid { text-decoration: underline dotted; }
+.tnode.pending { opacity: .45; }
+.tnode .tdesc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tnode .tmain { min-width: 0; display: flex; flex-direction: column; }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--border); transform: translateY(1px); }
+.dot.running { background: var(--info); box-shadow: 0 0 0 3px var(--info-bg); }
+.dot.ok { background: var(--ok); }
+.dot.bad { background: var(--bad); }
+.dot.pending { background: transparent; border: 1px solid var(--muted); }
+
+/* timeline */
+ol.timeline { list-style: none; margin: 0; padding: 0; }
+.step { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 6px; padding: 5px 10px;
+  border-bottom: 1px solid var(--border); cursor: pointer; border-left: 3px solid transparent; }
+.step:hover { background: var(--code-bg); }
+.step.cur { background: var(--cur); border-left-color: var(--cur-border); }
+.step.future { opacity: .5; }
+.step.bad { border-left-color: var(--bad); }
+.step.warn { border-left-color: var(--warn); }
+.step.cur.bad, .step.cur.warn { border-left-color: var(--cur-border); }
+.step .seq { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.step .line1 { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.step .line2 { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .tid { font-size: 11px; color: var(--muted); }
+.step .indent { display: inline-block; }
+
+/* badges */
+.badge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--code-bg);
+  color: var(--muted); white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.badge.info { background: var(--info-bg); color: var(--info); }
+.badge.llm { background: var(--llm-bg); color: var(--llm); }
+.badge.type { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* detail */
+#detail .inner { padding: 12px 16px 48px; max-width: 1100px; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); }
+.crumbs a { color: var(--info); cursor: pointer; text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; }
+h2 { font-size: 18px; margin: 8px 0 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 6px; }
+pre { background: var(--code-bg); border-radius: 6px; padding: 8px 10px; margin: 4px 0;
+  font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 560px; overflow: auto; }
+pre .add { color: var(--ok); background: var(--ok-bg); display: inline-block; width: 100%; }
+pre .del { color: var(--bad); background: var(--bad-bg); display: inline-block; width: 100%; }
+pre .hunk { color: var(--info); }
+details.fold { margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+details.fold > summary { cursor: pointer; padding: 6px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+details.fold > summary .muted { font-size: 12px; }
+details.fold > .fbody { padding: 0 10px 8px; }
+.muted { color: var(--muted); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; font-size: 13px; }
+.kv .k { color: var(--muted); }
+.kv .v { overflow-wrap: anywhere; }
+.links a { color: var(--info); cursor: pointer; margin-right: 8px; }
+table.sub { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.sub th, table.sub td { border-bottom: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: top; }
+table.sub th { color: var(--muted); font-weight: 500; }
+.tabs { display: flex; gap: 4px; }
+.empty { padding: 32px 16px; color: var(--muted); }
+button.alert { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); font-weight: 600; }
+label.gate { color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; }
+label.gate.on { border-color: var(--warn); background: var(--warn-bg); color: var(--warn); }
+.gatemsg { margin: 10px 0; }
+.gatemsg .ghead { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; font-size: 13px; }
+.gatemsg textarea { width: 100%; min-height: 80px; resize: vertical; background: var(--code-bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.gatemsg textarea:focus { outline: 2px solid var(--info); outline-offset: -1px; }
+.gatemsg.changed textarea { border-color: var(--warn); }
+.gateactions { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 8px;
+  border-top: 1px solid var(--border); margin-top: 12px; }
+.gateactions .grow { flex: 1 1 auto; }
+.waitbar { position: sticky; top: 41px; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 16px; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--warn); font-weight: 600; }
+.waitbar[hidden] { display: none; }
+.waitbar .grow { flex: 1 1 auto; }
+.waitbar .what { font-weight: 400; color: var(--text); }
+.phase { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.phase span.on { color: var(--warn); background: var(--warn-bg); border-radius: 999px; padding: 1px 10px; font-weight: 600; }
+.phase .arrow { color: var(--border); }
+form.launch { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 16px; align-items: start; max-width: 900px; }
+form.launch > label { color: var(--text); padding-top: 5px; white-space: normal; }
+form.launch select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+form.launch input[type=text], form.launch input[type=number], form.launch textarea { width: 100%; font: inherit; background: var(--panel);
+  color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+form.launch textarea { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+form.launch input[type=number] { max-width: 140px; }
+form.launch .help { color: var(--muted); font-size: 12px; margin-top: 3px; }
+form.launch details.adv { grid-column: 1 / -1; }
+.launchgrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 16px; align-items: start; padding-top: 8px; }
+.launchgrid > label { color: var(--text); padding-top: 5px; white-space: normal; }
+.launchgrid input[type=text], .launchgrid input[type=number], .launchgrid textarea { width: 100%; font: inherit; background: var(--panel);
+  color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.launchgrid textarea { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+.launchgrid input[type=number] { max-width: 140px; }
+.models { display: flex; flex-direction: column; gap: 6px; }
+.mopt { display: flex; gap: 8px; align-items: center; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 10px; background: var(--panel); cursor: pointer; white-space: normal; }
+.mopt:has(input:checked) { border-color: var(--info); background: var(--info-bg); }
+.mopt input[type=text] { flex: 1 1 auto; min-width: 0; font: inherit; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+form.launch .actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.notice { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 8px 0 16px; background: var(--panel); }
+.notice.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+@media (max-width: 640px) { form.launch, .launchgrid { grid-template-columns: minmax(0, 1fr); } form.launch > label, .launchgrid > label { padding-top: 0; } }
+button.primary { background: var(--info); color: var(--panel); border-color: var(--info); font-weight: 600; }
+button.danger { color: var(--bad); border-color: var(--bad); }
+.live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block;
+  animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .live { animation: none; } }
+
+@media (max-width: 1100px) {
+  main { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 40%) minmax(0, 1fr); }
+  #treePane { grid-row: 1; grid-column: 1; }
+  #timelinePane { grid-row: 1; grid-column: 2; border-right: 0; }
+  #detail { grid-row: 2; grid-column: 1 / span 2; border-top: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  header { padding: 8px 16px; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 30%) minmax(0, 1fr); }
+  #treePane { display: none; }
+  #timelinePane { grid-column: 1; }
+  #detail { grid-column: 1; }
+  .kbd { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>cppagent steps</h1>
+    <select id="runSel" class="grow" aria-label="Run"></select>
+    <span id="runStatus"></span>
+    <button type="button" id="reloadRuns" title="Re-scan for runs">Rescan</button>
+    <button type="button" class="primary" id="newRunBtn" hidden>＋ New run</button>
+  </div>
+  <div class="row">
+    <button type="button" id="bFirst" title="First step (Home)">⏮</button>
+    <button type="button" id="bPrev" title="Previous step (← or k)">◀ Prev</button>
+    <button type="button" id="bNext" title="Next step (→ or j)">Next ▶</button>
+    <button type="button" id="bLast" title="Last step (End)">⏭</button>
+    <button type="button" id="bPlay" title="Play / pause (space)">▷ Play</button>
+    <button type="button" id="bLlm" title="Next LLM call (n)">Next LLM ⤳</button>
+    <button type="button" id="bFail" title="Next failure or repair (f)">Next failure ⤳</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Step">
+    <span class="stat" id="pos"></span>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="noise"> show bookkeeping events</label>
+    <label><input type="checkbox" id="follow" checked> follow live runs</label>
+    <label class="gate" id="gateCtl" hidden title="Stop the agent before every LLM call is sent and again when its response arrives"><input type="checkbox" id="gateOn"> step through LLM calls</label>
+    <button type="button" class="alert" id="pendingBtn" hidden>● Waiting for you — review</button>
+    <label>speed <select id="speed"><option value="1500">slow</option><option value="700" selected>normal</option><option value="250">fast</option></select></label>
+    <span class="grow"></span>
+    <span class="stat" id="totals"></span>
+    <span class="kbd">keys: ← → · Home End · n next LLM · f next failure · space play</span>
+  </div>
+</header>
+<main>
+  <section id="treePane"><div class="pane-title">Tasks <span class="muted" style="text-transform:none;letter-spacing:0">status at this step</span></div><div id="tree"></div></section>
+  <section id="timelinePane"><div class="pane-title"><span>Steps</span><span id="stepCount" style="text-transform:none;letter-spacing:0"></span></div><ol class="timeline" id="timeline"></ol></section>
+  <section id="detail">
+    <div class="pane-title">
+      <div class="tabs"><button type="button" id="tabStep" class="on">Step</button><button type="button" id="tabFiles">Project files (on disk now)</button><button type="button" id="tabGate" hidden>LLM calls</button><button type="button" id="tabLaunch" hidden>New run</button></div>
+    </div>
+    <div class="waitbar" id="waitBar" hidden></div>
+    <div class="inner" id="detailInner"><div class="empty">Loading…</div></div>
+    <div class="inner" id="gateInner" hidden></div>
+    <div class="inner" id="launchInner" hidden></div>
+  </section>
+</main>
+<script>
+"use strict";
+const NOISE = new Set(["task.created", "task.start", "cache.miss", "plan.request", "compile.start", "comparison.start", "validation.start"]);
+const S = {
+  runs: [], run: null, events: [], tasks: {}, children: {}, taskOrder: [],
+  visible: [], cur: 0, playing: null, poll: null, tab: "step", files: null,
+  gate: null, gateShownId: null, launch: null,
+};
+const $ = (id) => document.getElementById(id);
+
+// ---- helpers -----------------------------------------------------------------------------
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function badge(text, kind = "") { return `<span class="badge ${kind}">${esc(text)}</span>`; }
+function okBadge(ok, yes = "ok", no = "failed") { return ok ? badge(yes, "ok") : badge(no, "bad"); }
+function fmtMs(ms) { if (ms == null) return ""; ms = +ms; return ms >= 1000 ? (ms / 1000).toFixed(2) + "s" : Math.round(ms) + "ms"; }
+function isDiff(t) { return typeof t === "string" && (/^@@ /m.test(t) || (/^--- /m.test(t) && /^\+\+\+ /m.test(t))); }
+function pre(text, { diff } = {}) {
+  text = text == null ? "" : String(text);
+  if (diff ?? isDiff(text)) {
+    const lines = text.split("\n").map((l) => {
+      const cls = /^(\+\+\+|---)( |$)/.test(l) ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : "";
+      return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
+    });
+    return `<pre>${lines.join("\n")}</pre>`;
+  }
+  return `<pre>${esc(text)}</pre>`;
+}
+function fold(label, body, open = false, extra = "") {
+  return `<details class="fold"${open ? " open" : ""}><summary>${label}${extra ? ` <span class="muted">${extra}</span>` : ""}</summary><div class="fbody">${body}</div></details>`;
+}
+function json(v) { return JSON.stringify(v, null, 2); }
+function kv(pairs) {
+  const rows = pairs.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`);
+  return rows.length ? `<div class="kv">${rows.join("")}</div>` : "";
+}
+function oneLine(s, n = 110) { s = String(s ?? "").split("\n")[0]; return s.length > n ? s.slice(0, n) + "…" : s; }
+function parseLoose(text) {
+  if (typeof text !== "string") return null;
+  const tries = [text, text.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "")];
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a >= 0 && b > a) tries.push(text.slice(a, b + 1));
+  for (const t of tries) { try { const v = JSON.parse(t); if (v && typeof v === "object") return v; } catch (_) {} }
+  return null;
+}
+function parentOf(tid) { const i = tid.lastIndexOf("."); return i < 0 ? null : tid.slice(0, i); }
+
+// ---- event classification ----------------------------------------------------------------
+function classify(ev) {
+  const k = ev.event;
+  switch (k) {
+    case "run.start": return ["", badge("run start", "info"), `cache ${ev.cache_mode}`];
+    case "run.finish": {
+      const u = ev.usage || {};
+      const tok = ev.usage ? ` · ${(u.total_tokens || 0).toLocaleString()} tokens spent` + (u.cached_tokens ? ` · ${u.cached_tokens.toLocaleString()} saved by cache` : "") : "";
+      return [ev.success ? "" : "bad", badge("run finish", "info") + " " + okBadge(ev.success, "succeeded", "failed"), fmtMs(ev.duration_ms) + tok];
+    }
+    case "task.created": return ["", badge("new task", "info") + " " + badge(ev.task_type, "type"), oneLine(ev.description)];
+    case "task.start": return ["", badge("task start"), ""];
+    case "task.finish": return [ev.success ? "" : "bad", badge("task done", "info") + " " + okBadge(ev.success, "succeeded", "failed"), ev.from_cache ? "from cache" : ""];
+    case "plan.request": return ["", badge("plan request"), ""];
+    case "plan.created": return ["", badge("plan", "info"), ev.is_leaf ? `leaf → ${ev.direct_tool || "task handler"}` : `decompose → ${ev.num_subtasks} subtasks`];
+    case "plan.validated": { const p = ev.problems || []; return [p.length ? "bad" : "", p.length ? badge("plan invalid", "bad") : badge("plan valid", "ok"), p.length ? oneLine(p[0]) : ""]; }
+    case "llm.request": return [ev.edited ? "warn" : "", badge("LLM request", "llm") + (ev.attempt !== "initial" ? " " + badge(ev.attempt, "warn") : "") + (ev.edited ? " " + badge("edited by you", "warn") : ""), `${ev.role} · ${ev.model}${ev.n > 1 ? ` · n=${ev.n}` : ""}`];
+    case "llm.response": return [ev.parse_ok && !ev.edited ? "" : "warn", badge("LLM response", "llm") + (ev.cached ? " " + badge("from cache", "ok") : "") + (ev.parse_ok ? "" : " " + badge("parse failed", "bad")) + (ev.finish_reason === "length" ? " " + badge("cut off at output limit", "warn") : "") + (ev.edited ? " " + badge("edited by you", "warn") : ""),
+      `${ev.role || ""} · cand ${ev.candidate_index} · ` + (ev.cached ? `0 tok spent (${evTokens(ev)} saved)` : `${fmtMs(ev.latency_ms)} · ${evTokens(ev)} tok`) +
+      (ev.tool_calls && ev.tool_calls.length ? ` · calls ${ev.tool_calls.map((c) => c.name).join(", ")}` : "")];
+    case "llm.error":
+      if (ev.stage === "truncated") return ["bad", badge("output cut off", "bad"), "the answer hit the model's output-token limit · " + oneLine(ev.error || "", 80)];
+      if (ev.stage === "response_format" && ev.recovered) return ["", badge("JSON mode unsupported", "info"), "provider has no JSON mode · retried as a plain request (harmless)"];
+      return [ev.recovered ? "warn" : "bad", badge("LLM error", ev.recovered ? "warn" : "bad") + " " + (ev.recovered ? badge("recovered", "warn") : badge("fatal", "bad")), `${ev.stage} · ${ev.error_type}`];
+    case "tool.request": return ["", badge("tool", "info"), `${ev.tool} ${oneLine(JSON.stringify(ev.args || {}), 80)}`];
+    case "tool.result": return [ev.success ? "" : "bad", badge("tool result", "info") + " " + okBadge(ev.success), ev.tool + (ev.output != null ? " · " + oneLine(ev.output, 80) : "")];
+    case "agent.compact": return ["warn", badge("compacted", "warn"), `${ev.messages_removed} messages summarized · ~${ev.tokens_before} → ~${ev.tokens_after} tokens`];
+    case "agent.plan_mode": return [ev.approved === false ? "warn" : "", badge("plan mode", "info"),
+      (ev.approved == null ? "entered" : ev.approved ? "plan approved" : "plan rejected") + (ev.plan_file ? " · " + ev.plan_file : "")];
+    case "tool.denied": return ["bad", badge("tool denied", "bad"), ev.tool];
+    case "output.plan": return ["warn", badge("answer in parts", "warn"), `${ev.num_parts} parts · ${(ev.files || []).join(", ")}` + (ev.reason ? ` · ${oneLine(ev.reason, 60)}` : "")];
+    case "output.part": return [ev.truncated ? "warn" : "", badge(ev.resplit ? "part split again" : "part written", ev.resplit ? "warn" : "info"),
+      `${ev.file_path}${ev.first ? "" : " (appended)"} · ${(ev.functions || []).join(", ") || "whole file"}` + ((ev.interface_changes || []).length ? ` · ${ev.interface_changes.length} interface change(s)` : "")];
+    case "patch.generated": return ["", badge("patch", "info"), `cand ${ev.candidate_index} · ${ev.strategy} · ${ev.file_path}`];
+    case "patch.applied": return [ev.selected ? "" : "warn", badge("patch applied", "info") + " " + (ev.selected ? badge("selected", "ok") : badge("rejected", "bad")), `cand ${ev.candidate_index} · ${(ev.files || []).join(", ") || "nothing applied"}`];
+    case "compile.start": return ["", badge("compile start"), ""];
+    case "compile.result": return [ev.success ? "" : "bad", badge("compile", "info") + " " + okBadge(ev.success), `${ev.num_errors || 0} error(s)`];
+    case "run.exec_start": return ["", badge("exec", "info"), ev.binary];
+    case "run.exec_result": return [ev.success ? "" : "bad", badge("exec result", "info") + " " + okBadge(ev.success), `exit ${ev.exit_code}${ev.timed_out ? " · timed out" : ""}${ev.stdout ? " · " + oneLine(ev.stdout, 60) : ""}`];
+    case "comparison.start": return ["", badge("compare start"), ev.mode];
+    case "comparison.result": return [ev.passed ? "" : "bad", badge("compare", "info") + " " + okBadge(ev.passed, "match", "mismatch"), oneLine(ev.detail)];
+    case "validation.start": return ["", badge("validation start"), `${ev.num_specs} spec(s)`];
+    case "validation.result": { const r = ev.results || []; return [ev.passed ? "" : "bad", badge("validation", "info") + " " + okBadge(ev.passed, "passed", "failed"), r.map((x) => `${x.type}:${x.passed ? "pass" : "fail"}`).join(" · ") || "no specs"]; }
+    case "repair.created": return ["warn", badge("repair", "warn"), `→ ${ev.repair_task_id} (${ev.repair_type})`];
+    case "performance.measurement": return ["", badge("perf", "info"), `${ev.phase} · ${fmtMs(ev.runtime_ms)} (fastest of ${ev.iterations})` + (ev.metric_value != null ? ` · metric ${fmtMs(ev.metric_value)}` : "")];
+    case "program.saved": return [ev.success ? "" : "warn", badge("program", "info") + " " + okBadge(ev.success, "passed", "failed"), `${ev.program} · attempt ${ev.attempt}` + (ev.runtime_ms != null ? ` · ${fmtMs(ev.runtime_ms)}` : "")];
+    case "program.chosen": return ["", badge("program chosen", "info"), `${ev.program}${ev.changed ? " (put into the project)" : " (already in the project)"} · ` + (ev.candidates || []).map((c) => `${c.program}: ${c.correct ? fmtMs(c.runtime_ms) : "fails"}`).join(" · ")];
+    case "optimization.result": return [ev.success ? "" : "bad", badge("optimization", "info") + " " + okBadge(ev.success), `${fmtMs(ev.baseline_ms)} → ${fmtMs(ev.final_ms)}` + (ev.duration_s != null ? ` (optimization took ${ev.duration_s.toFixed(1)} s)` : "")];
+    default:
+      if (k && k.startsWith("cache.")) return ["", badge(k), ev.key || ""];
+      return ["", badge(k || "?"), ""];
+  }
+}
+function isNoise(ev) { return NOISE.has(ev.event) || (ev.event || "").startsWith("cache."); }
+function isFailure(ev) { const [cls] = classify(ev); return cls === "bad" || ev.event === "repair.created"; }
+
+// ---- derived state -------------------------------------------------------------------------
+function rebuild() {
+  S.tasks = {}; S.children = {}; S.taskOrder = [];
+  S.events.forEach((ev, i) => {
+    ev._i = i;
+    if (ev.event === "task.created" && !(ev.task_id in S.tasks)) {
+      S.tasks[ev.task_id] = ev; S.taskOrder.push(ev.task_id);
+      if (ev.parent_id) (S.children[ev.parent_id] ||= []).push(ev.task_id);
+    }
+  });
+  const showNoise = $("noise").checked;
+  S.visible = S.events.map((e, i) => i).filter((i) => showNoise || !isNoise(S.events[i]));
+}
+function taskStatesAt(idx) {
+  const st = {};
+  for (let i = 0; i <= idx && i < S.events.length; i++) {
+    const ev = S.events[i];
+    if (ev.event === "task.created") st[ev.task_id] = "pending";
+    else if (ev.event === "task.start") st[ev.task_id] = "running";
+    else if (ev.event === "task.finish") st[ev.task_id] = ev.success ? "ok" : "bad";
+    else if (ev.task_id && !st[ev.task_id]) st[ev.task_id] = "running";
+  }
+  return st;
+}
+function taskPath(tid) { const out = []; while (tid) { out.unshift(tid); tid = S.tasks[tid] ? S.tasks[tid].parent_id : parentOf(tid); } return out; }
+function evTokens(ev) { const u = ev.usage || {}; return u.total_tokens || (u.prompt_tokens || 0) + (u.completion_tokens || 0); }
+function tokensUpTo(idx) {
+  let tok = 0, calls = 0, saved = 0, cachedCalls = 0;
+  for (let i = 0; i <= idx && i < S.events.length; i++) {
+    const ev = S.events[i];
+    if (ev.event !== "llm.response") continue;
+    if (ev.cached) { cachedCalls++; saved += evTokens(ev); } else { calls++; tok += evTokens(ev); }
+  }
+  return { tok, calls, saved, cachedCalls };
+}
+function usageTable(total, byRole) {
+  const rows = [["total", total || {}], ...Object.entries(byRole || {}).sort()];
+  const n = (v) => (v || 0).toLocaleString();
+  return `<table class="sub"><thead><tr><th>role</th><th>calls</th><th>prompt</th><th>completion</th><th>tokens spent</th><th>from cache</th><th>tokens saved</th></tr></thead><tbody>` +
+    rows.map(([r, u], j) => `<tr${j === 0 ? ' style="font-weight:600"' : ""}><td>${esc(r)}</td><td>${n(u.calls)}</td><td>${n(u.prompt_tokens)}</td><td>${n(u.completion_tokens)}</td><td>${n(u.total_tokens)}</td><td>${n(u.cached_calls)}</td><td>${n(u.cached_tokens)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+
+// ---- rendering ---------------------------------------------------------------------------
+function renderTree() {
+  const cur = S.events[S.cur];
+  const curTid = cur && cur.task_id;
+  const anc = new Set(curTid ? taskPath(curTid) : []);
+  const st = taskStatesAt(S.cur);
+  const roots = S.taskOrder.filter((t) => !S.tasks[t].parent_id || !(S.tasks[t].parent_id in S.tasks));
+  const node = (tid) => {
+    const t = S.tasks[tid];
+    const s = st[tid] || "future";
+    const cls = ["tnode", tid === curTid ? "cur" : anc.has(tid) ? "anc" : "", s === "future" ? "pending" : ""].join(" ");
+    const kids = (S.children[tid] || []).map(node).join("");
+    return `<li><div class="${cls}" data-task="${esc(tid)}" title="${esc(oneLine(t.description, 300))}">
+      <span class="dot ${s === "future" ? "pending" : s}"></span>
+      <div class="tmain"><div><span class="tid">${esc(tid)}</span> ${badge(t.task_type, "type")}</div><div class="tdesc">${esc(oneLine(t.description, 80))}</div></div>
+    </div>${kids ? `<ul class="tree">${kids}</ul>` : ""}</li>`;
+  };
+  $("tree").innerHTML = roots.length ? `<ul class="tree">${roots.map(node).join("")}</ul>` : `<div class="empty">No tasks yet.</div>`;
+}
+
+function renderTimeline() {
+  const rows = S.visible.map((i) => {
+    const ev = S.events[i];
+    const [cls, head, line2] = classify(ev);
+    const depth = ev.task_id ? ev.task_id.split(".").length - 1 : 0;
+    return `<li class="step ${cls}" data-i="${i}" id="st${i}">
+      <span class="seq">#${ev.seq}</span>
+      <div style="min-width:0;padding-left:${Math.min(depth, 6) * 8}px"><div class="line1">${head}<span class="tid">${esc(ev.task_id ?? "run")}</span></div>
+      ${line2 ? `<div class="line2">${esc(line2)}</div>` : ""}</div></li>`;
+  });
+  $("timeline").innerHTML = rows.join("") || `<li class="empty">No events yet.</li>`;
+  $("stepCount").textContent = `${S.visible.length} shown / ${S.events.length} events`;
+}
+
+function markTimeline() {
+  for (const el of $("timeline").children) {
+    const i = +el.dataset.i;
+    el.classList.toggle("cur", i === S.cur);
+    el.classList.toggle("future", i > S.cur);
+  }
+  const el = $("st" + S.cur);
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+
+function jumpLink(i, label) { return `<a data-jump="${i}">${esc(label)}</a>`; }
+
+function renderMessages(msgs) {
+  if (!msgs) return `<p class="muted">Prompt content not traced (LM built with trace_content=False).</p>`;
+  return msgs.map((m, j) => fold(`${badge(m.role, m.role === "assistant" ? "llm" : m.role === "system" ? "" : "info")} message ${j + 1}${m.tool_call_id ? ` <span class="muted mono">${esc(m.tool_call_id)}</span>` : ""}`,
+    (m.content != null || !m.tool_calls ? pre(m.content ?? "") : "") + (m.tool_calls ? pre(toolCallLines(m.tool_calls.map((c) => c.function || c))) : ""),
+    j === msgs.length - 1 || msgs.length <= 2, `${String(m.content ?? "").length.toLocaleString()} chars`)).join("");
+}
+
+// Native tool calls ({name, arguments}) as one "→ Name {arguments}" line each.
+function toolCallLines(calls) {
+  return calls.map((c) => `→ ${c.name} ${c.arguments ?? ""}`).join("\n");
+}
+
+function renderModelOutput(ev, { raw = true } = {}) {
+  const text = ev.response_text;
+  if (text == null) return `<p class="muted">Output not traced (LM built with trace_content=False).</p>`;
+  const obj = parseLoose(text);
+  let out = "";
+  if (obj && typeof obj.file_path === "string" && "code" in obj) {
+    const files = [{ path: obj.file_path, content: obj.code, strategy: obj.strategy }]
+      .concat((obj.additional_files || []).map((f) => ({ path: f.file_path, content: f.content, strategy: "write_file" })));
+    out += `<h3>Code in this candidate (${files.length} file${files.length > 1 ? "s" : ""})</h3>`;
+    out += files.map((f, j) => fold(`<span class="mono">${esc(f.path)}</span> ${badge(f.strategy || "?", "type")}`,
+      pre(f.content, { diff: f.strategy === "raw_diff" }), j === 0 || files.length <= 4, `${String(f.content ?? "").split("\n").length} lines`)).join("");
+    const rest = Object.fromEntries(Object.entries(obj).filter(([k]) => !["file_path", "code", "strategy", "additional_files"].includes(k)));
+    if (Object.keys(rest).length) out += `<h3>Other fields</h3>` + kv(Object.entries(rest).map(([k, v]) => [k, typeof v === "string" ? esc(v) : `<code>${esc(JSON.stringify(v))}</code>`]));
+  } else if (obj && Array.isArray(obj.subtasks) && obj.subtasks.length) {
+    out += `<h3>Plan</h3>` + (obj.rationale ? `<p>${esc(obj.rationale)}</p>` : "");
+    out += `<table class="sub"><thead><tr><th>#</th><th>key</th><th>type</th><th>description</th><th>depends on</th></tr></thead><tbody>` +
+      obj.subtasks.map((s, j) => `<tr><td>${j + 1}</td><td class="mono">${esc(s.local_key ?? "")}</td><td>${badge(s.type ?? "?", "type")}</td><td>${esc(s.description ?? "")}</td><td class="mono">${esc((s.depends_on || []).join(", "))}</td></tr>`).join("") +
+      `</tbody></table>`;
+  } else if (obj && obj.is_leaf !== undefined) {
+    out += `<h3>Plan</h3>` + kv([
+      ["leaf", esc(obj.is_leaf)], ["direct tool", obj.direct_tool ? badge(obj.direct_tool, "info") : "task handler"],
+      ["tool args", obj.direct_tool_args ? `<code>${esc(JSON.stringify(obj.direct_tool_args))}</code>` : ""], ["rationale", esc(obj.rationale ?? "")],
+    ]);
+  } else if (obj) {
+    out += `<h3>Output</h3>` + Object.entries(obj).map(([k, v]) =>
+      `<div><b>${esc(k)}</b>${typeof v === "string" ? pre(v) : pre(json(v))}</div>`).join("");
+  }
+  if (raw) out += fold("raw model output", pre(text), !obj, `${text.length.toLocaleString()} chars`);
+  else if (!obj) out += `<p class="muted">Not JSON — the agent will send it back to the model for a schema-repair retry if it expects structured output.</p>`;
+  return out;
+}
+
+function pairedLlm(i) {
+  const ev = S.events[i];
+  if (ev.event === "llm.request") {
+    const res = [];
+    for (let j = i + 1; j < S.events.length; j++) {
+      const e = S.events[j];
+      if (e.task_id !== ev.task_id) continue;
+      if (e.event === "llm.request") break;
+      if (e.event === "llm.response" || e.event === "llm.error") res.push(j);
+    }
+    return res.length ? `<p class="links">Outcome: ${res.map((j) => jumpLink(j, `#${S.events[j].seq} ${S.events[j].event === "llm.error" ? "error" : "cand " + S.events[j].candidate_index}`)).join("")}</p>` : `<p class="muted">No response yet.</p>`;
+  }
+  for (let j = i - 1; j >= 0; j--) {
+    const e = S.events[j];
+    if (e.task_id === ev.task_id && e.event === "llm.request") return `<p class="links">Prompt: ${jumpLink(j, `#${e.seq} llm.request`)}</p>`;
+  }
+  return "";
+}
+
+function renderBody(i) {
+  const ev = S.events[i];
+  switch (ev.event) {
+    case "task.created": {
+      const kids = S.children[ev.task_id] || [];
+      return `<h3>Description</h3>${pre(ev.description)}` +
+        (ev.parent_id ? `<p class="links">Parent: ${jumpLink(S.tasks[ev.parent_id]?._i ?? 0, ev.parent_id)}</p>` : "") +
+        (kids.length ? `<p class="links">Subtasks: ${kids.map((k) => jumpLink(S.tasks[k]._i, k)).join("")}</p>` : "");
+    }
+    case "llm.request":
+      return kv([["model", esc(ev.model)], ["role", esc(ev.role)], ["candidates (n)", esc(ev.n)], ["attempt", esc(ev.attempt)], ["prompt hash", `<span class="mono">${esc(ev.prompt_hash)}</span>`]]) +
+        pairedLlm(i) + `<h3>Messages sent</h3>` + renderMessages(ev.messages);
+    case "llm.response":
+      return kv([["model", esc(ev.model)], ["role", esc(ev.role)], ["candidate", esc(ev.candidate_index)], ["latency", fmtMs(ev.latency_ms)],
+        ["tokens", ev.usage ? `${ev.usage.prompt_tokens ?? 0} in → ${ev.usage.completion_tokens ?? 0} out` : ""],
+        ["parsed", okBadge(ev.parse_ok, "yes", "no")], ["response_format accepted", esc(ev.response_format)],
+        ["cache", ev.cached ? badge("replayed from cache — no provider call, 0 tokens spent", "ok") : "called the provider"]]) +
+        pairedLlm(i) + renderModelOutput(ev) +
+        (ev.tool_calls && ev.tool_calls.length ? `<h3>Tool calls (${ev.tool_calls.length})</h3>` + pre(toolCallLines(ev.tool_calls)) : "") +
+        (ev.edited && ev.original_response_text != null ? fold("original model output (before your edit)", pre(ev.original_response_text)) : "");
+    case "llm.error":
+      return (ev.stage === "response_format" && ev.recovered
+        ? `<p>The provider does not support the strict JSON output mode (<code>response_format</code>) that cppagent tries first, so the same request was sent again as a plain call. The prompt already tells the model the exact JSON schema to follow, so nothing is lost. cppagent remembers this and does not try again for the rest of the run.</p>`
+        : "") + kv([["stage", esc(ev.stage)], ["type", esc(ev.error_type)], ["recovered", esc(ev.recovered)], ["latency", fmtMs(ev.latency_ms)]]) + pairedLlm(i) + `<h3>Error</h3>` + pre(ev.error);
+    case "plan.validated":
+      return (ev.problems || []).length ? `<h3>Problems</h3>` + pre(ev.problems.join("\n")) : `<p class="muted">The plan passed validation.</p>`;
+    case "tool.request":
+      return `<h3>Arguments</h3>` + pre(json(ev.args || {}));
+    case "tool.result":
+      return ev.output != null ? `<h3>Output returned to the model</h3>` + pre(ev.output) : `<p class="muted">No output recorded.</p>`;
+    case "run.exec_result":
+      return kv([["exit code", esc(ev.exit_code)], ["timed out", esc(ev.timed_out)]]) +
+        `<h3>stdout</h3>` + (ev.stdout ? pre(ev.stdout) : `<p class="muted">(empty)</p>`) +
+        (ev.stderr ? `<h3>stderr</h3>` + pre(ev.stderr) : "");
+    case "comparison.result":
+      return ev.detail ? `<h3>Detail</h3>` + pre(ev.detail) : `<p class="muted">Output matched.</p>`;
+    case "validation.result": {
+      const r = ev.results || [];
+      if (!r.length) return `<p class="muted">No validation specs on this task.</p>`;
+      return r.map((x) => `<h3>${okBadge(x.passed, "pass", "fail")} ${esc(x.type)}</h3>` + (x.detail ? pre(x.detail) : "")).join("");
+    }
+    case "run.finish":
+      return kv([["result", okBadge(ev.success, "succeeded", "failed")], ["duration", fmtMs(ev.duration_ms)]]) +
+        (ev.usage ? `<h3>Tokens</h3>` + usageTable(ev.usage, ev.usage_by_role) +
+          `<p class="muted">"Tokens spent" are provider calls made in this run; "tokens saved" are answers replayed from the cache, counted at what they originally cost.</p>` : "");
+    case "repair.created": {
+      const t = S.tasks[ev.repair_task_id];
+      return `<p class="links">Repair task: ${t ? jumpLink(t._i, ev.repair_task_id) : esc(ev.repair_task_id)} (${esc(ev.repair_type)}) for ${esc(ev.parent_task_id)}</p>` +
+        (t ? `<h3>Repair description</h3>` + pre(t.description) : "");
+    }
+    case "patch.applied":
+      return kv([["candidate", esc(ev.candidate_index)], ["selected", ev.selected ? badge("selected", "ok") : badge("rejected", "bad")],
+        ["files", (ev.files || []).map((f) => `<span class="mono">${esc(f)}</span>`).join("<br>") || "none"]]) +
+        `<p class="muted">The code for each candidate is in the preceding LLM response steps.</p>`;
+    default: {
+      const skip = new Set(["event", "ts", "run_id", "task_id", "seq", "_i"]);
+      const rest = Object.entries(ev).filter(([k]) => !skip.has(k));
+      return rest.length ? kv(rest.map(([k, v]) => [k, typeof v === "object" && v !== null ? `<code>${esc(JSON.stringify(v))}</code>` : esc(v)])) : "";
+    }
+  }
+}
+
+function renderDetail() {
+  if (S.tab === "gate" || S.tab === "launch") return;
+  const box = $("detailInner");
+  if (S.tab === "files") return renderFiles();
+  const ev = S.events[S.cur];
+  if (!ev) { box.innerHTML = `<div class="empty">${S.run ? "This run has no events yet." : "No runs found. Pass a project root or trace file to the server."}</div>`; return; }
+  const [cls, head, line2] = classify(ev);
+  const t0 = S.events[0]?.ts || ev.ts;
+  const path = ev.task_id ? taskPath(ev.task_id) : [];
+  const crumbs = [`<a data-jump="0">run</a>`].concat(path.map((tid) => {
+    const t = S.tasks[tid];
+    return `› ${t ? jumpLink(t._i, tid) : esc(tid)} ${t ? badge(t.task_type, "type") : ""}`;
+  })).join(" ");
+  const task = ev.task_id && S.tasks[ev.task_id];
+  box.innerHTML = `<div class="crumbs">${crumbs}</div>
+    <h2>${head}</h2>
+    <div class="meta">${line2 ? esc(line2) + " · " : ""}step ${S.visible.indexOf(S.cur) + 1 || "–"} · seq #${ev.seq} · +${Math.max(0, ev.ts - t0).toFixed(2)}s</div>
+    ${task && ev.event !== "task.created" ? fold(`Task ${esc(task.task_id)}: ${esc(oneLine(task.description, 90))}`, pre(task.description)) : ""}
+    ${renderBody(S.cur)}`;
+}
+
+async function renderFiles() {
+  const box = $("detailInner");
+  if (!S.run) { box.innerHTML = `<div class="empty">No run selected.</div>`; return; }
+  if (!S.files) {
+    box.innerHTML = `<div class="empty">Loading files…</div>`;
+    const r = await fetch(`/api/files?run=${S.run.key}`).then((x) => x.json()).catch(() => null);
+    S.files = r || { files: [] };
+    if (S.tab !== "files") return;
+  }
+  const { root, files } = S.files;
+  if (!root) { box.innerHTML = `<div class="empty">This trace is not inside a project's .cppagent/traces/, so its project files are unknown.</div>`; return; }
+  box.innerHTML = `<p class="muted">Current contents of <span class="mono">${esc(root)}</span> (build/ and .cppagent/ skipped). This is the state on disk now, not at the selected step. <a class="links" id="refreshFiles" style="color:var(--info);cursor:pointer">refresh</a></p>` +
+    (files.length ? files.map((f) => fold(`<span class="mono">${esc(f.path)}</span>`, f.content == null ? `<p class="muted">${esc(f.note)}</p>` : pre(f.content, { diff: false }), files.length <= 6, `${f.size.toLocaleString()} bytes`)).join("")
+      : `<div class="empty">The project directory is empty or was deleted (run the example with --keep to keep it).</div>`);
+  const rf = $("refreshFiles"); if (rf) rf.onclick = () => { S.files = null; renderFiles(); };
+}
+
+function renderHeader() {
+  const vi = S.visible.indexOf(S.cur);
+  const scrub = $("scrub");
+  scrub.max = Math.max(0, S.visible.length - 1);
+  scrub.value = vi < 0 ? nearestVisible(S.cur) : vi;
+  $("pos").innerHTML = S.visible.length ? `step <b>${vi + 1 || "–"}</b> / ${S.visible.length}` : "";
+  const { tok, calls } = tokensUpTo(S.cur);
+  const all = tokensUpTo(S.events.length - 1);
+  const { saved, cachedCalls } = tokensUpTo(S.cur);
+  $("totals").innerHTML = `so far: <b>${calls}</b>/${all.calls} LLM calls · <b>${tok.toLocaleString()}</b>/${all.tok.toLocaleString()} tokens spent` +
+    (all.cachedCalls ? ` · <b>${cachedCalls}</b>/${all.cachedCalls} from cache (<b>${saved.toLocaleString()}</b>/${all.saved.toLocaleString()} tokens saved)` : "");
+  $("bFirst").disabled = $("bPrev").disabled = vi <= 0;
+  $("bNext").disabled = $("bLast").disabled = vi >= S.visible.length - 1;
+  const finish = S.events.find((e) => e.event === "run.finish");
+  $("runStatus").innerHTML = !S.run ? "" : finish ? okBadge(finish.success, "run succeeded", "run failed") : `<span class="live" title="polling for new events"></span> ${badge("in progress", "info")}`;
+}
+function nearestVisible(i) { let k = 0; for (let j = 0; j < S.visible.length; j++) if (S.visible[j] <= i) k = j; return k; }
+
+function render({ timeline = false } = {}) {
+  if (timeline) renderTimeline();
+  markTimeline(); renderTree(); renderHeader(); renderDetail(); saveHash();
+}
+
+// ---- navigation --------------------------------------------------------------------------
+function go(i) { if (i == null || i < 0 || i >= S.events.length) return; S.cur = i; if (S.tab !== "step") setTab("step", false); render(); }
+function stepBy(d) {
+  const vi = S.visible.indexOf(S.cur);
+  const base = vi < 0 ? nearestVisible(S.cur) + (d > 0 ? 0 : 1) : vi;
+  const k = Math.max(0, Math.min(S.visible.length - 1, base + d));
+  if (S.visible.length) go(S.visible[k]);
+}
+function jumpWhere(pred) { for (let i = S.cur + 1; i < S.events.length; i++) if (pred(S.events[i])) return go(i); }
+function atEnd() { return S.visible.indexOf(S.cur) >= S.visible.length - 1; }
+function togglePlay(force) {
+  const on = force ?? !S.playing;
+  clearInterval(S.playing); S.playing = null;
+  if (on) {
+    if (atEnd()) go(S.visible[0]);
+    S.playing = setInterval(() => { if (atEnd()) { if (S.run && !isFinished()) return; togglePlay(false); } else stepBy(1); }, +$("speed").value);
+  }
+  $("bPlay").textContent = S.playing ? "❚❚ Pause" : "▷ Play";
+  $("bPlay").classList.toggle("on", !!S.playing);
+}
+function setTab(tab, rerender = true) {
+  S.tab = tab;
+  $("tabStep").classList.toggle("on", tab === "step");
+  $("tabFiles").classList.toggle("on", tab === "files");
+  $("tabGate").classList.toggle("on", tab === "gate");
+  $("tabLaunch").classList.toggle("on", tab === "launch");
+  $("detailInner").hidden = tab === "gate" || tab === "launch";
+  $("gateInner").hidden = tab !== "gate";
+  $("launchInner").hidden = tab !== "launch";
+  renderWaitBar();
+  if (tab === "gate") renderGate(false); // hidden DOM keeps any edits in progress
+  else if (tab === "launch") renderLaunch(false);
+  else if (rerender) renderDetail();
+}
+
+// ---- data loading ------------------------------------------------------------------------
+function isFinished() { return S.events.some((e) => e.event === "run.finish"); }
+function readHash() { return Object.fromEntries(new URLSearchParams(location.hash.slice(1))); }
+function saveHash() {
+  if (!S.run) return;
+  const ev = S.events[S.cur];
+  history.replaceState(null, "", `#run=${S.run.key}${ev ? `&seq=${ev.seq}` : ""}`);
+}
+
+async function loadRuns(prefer) {
+  S.runs = await fetch("/api/runs").then((r) => r.json()).catch(() => []);
+  const sel = $("runSel");
+  sel.innerHTML = S.runs.map((r) => `<option value="${r.key}">${esc(r.label)} — ${r.num_events} events · ${r.finished ? (r.success ? "succeeded" : "failed") : "in progress"}` +
+    (r.usage && r.usage.total_tokens != null ? ` · ${r.usage.total_tokens.toLocaleString()} tok` + (r.usage.cached_tokens ? ` (+${r.usage.cached_tokens.toLocaleString()} from cache)` : "") : "") +
+    ` · ${new Date(r.mtime * 1000).toLocaleString()}</option>`).join("");
+  if (!S.runs.length) { S.run = null; S.events = []; rebuild(); render({ timeline: true }); return; }
+  const key = S.runs.some((r) => r.key === prefer) ? prefer : S.runs[0].key;
+  sel.value = key;
+  if (!S.run || S.run.key !== key) await loadRun(key, readHash().run === key ? +readHash().seq : null);
+}
+
+async function loadRun(key, seq) {
+  togglePlay(false); clearTimeout(S.poll);
+  S.run = S.runs.find((r) => r.key === key); S.events = []; S.cur = 0; S.files = null;
+  const r = await fetch(`/api/events?run=${key}`).then((x) => x.json());
+  S.events = r.events || [];
+  rebuild();
+  const bySeq = seq != null && !Number.isNaN(seq) ? S.events.findIndex((e) => e.seq === seq) : -1;
+  S.cur = bySeq >= 0 ? bySeq : (S.visible[0] ?? 0);
+  render({ timeline: true });
+  schedulePoll();
+}
+
+function schedulePoll() {
+  clearTimeout(S.poll);
+  if (!S.run || isFinished()) return;
+  S.poll = setTimeout(async () => {
+    const key = S.run.key;
+    const last = S.events.length ? S.events[S.events.length - 1].seq : -1;
+    const r = await fetch(`/api/events?run=${key}&since=${last}`).then((x) => x.json()).catch(() => null);
+    if (!S.run || S.run.key !== key) return;
+    if (r && r.events.length) {
+      const wasAtEnd = atEnd();
+      S.events = S.events.concat(r.events);
+      rebuild();
+      if ($("follow").checked && wasAtEnd && !S.playing) S.cur = S.visible[S.visible.length - 1] ?? S.cur;
+      render({ timeline: true });
+    }
+    schedulePoll();
+  }, 1500);
+}
+
+// ---- LLM call control (only when the viewer runs inside the agent process) -----------------
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json().catch(() => ({}));
+}
+async function pollGate() {
+  const g = await fetch("/api/gate").then((r) => r.json()).catch(() => null);
+  if (!g || !g.available) { S.gate = null; $("gateCtl").hidden = $("tabGate").hidden = $("pendingBtn").hidden = true; setTimeout(pollGate, 5000); return; }
+  const prevId = S.gate && S.gate.pending[0] ? S.gate.pending[0].id : null;
+  S.gate = g;
+  $("gateCtl").hidden = $("tabGate").hidden = false;
+  $("gateOn").checked = g.enabled;
+  $("gateCtl").classList.toggle("on", g.enabled);
+  const p = g.pending[0];
+  $("pendingBtn").hidden = !p;
+  $("tabGate").textContent = p ? (p.kind === "response" ? "● Response waiting" : "● Call waiting") : "LLM calls";
+  $("tabGate").classList.toggle("alert", !!p);
+  renderWaitBar();
+  if (p && p.id !== prevId) { togglePlay(false); setTab("gate"); }
+  else if ((p ? p.id : null) !== S.gateShownId && S.tab === "gate") renderGate(true);
+  setTimeout(pollGate, 1000);
+}
+// Whatever tab is open, a waiting call/response must be impossible to miss and quick to release.
+function renderWaitBar() {
+  const bar = $("waitBar");
+  const p = S.gate && S.gate.pending[0];
+  bar.hidden = !p || S.tab === "gate";
+  if (bar.hidden) { bar.dataset.id = ""; return; }
+  if (bar.dataset.id === String(p.id)) return;
+  bar.dataset.id = p.id;
+  const m = p.meta || {};
+  const what = p.kind === "response" ? `a response from the ${esc(m.role)} (task ${esc(m.task_id)})` : `an LLM call for the ${esc(m.role)} (task ${esc(m.task_id)})`;
+  bar.innerHTML = `⏸ The agent is waiting for you <span class="what">— ${what}</span><span class="grow"></span>
+    <button type="button" class="primary" id="wbReview">Review</button>
+    <button type="button" id="wbApprove">${p.kind === "response" ? "Continue" : "Send"} as is</button>`;
+  $("wbReview").onclick = () => setTab("gate");
+  $("wbApprove").onclick = async () => {
+    $("wbApprove").disabled = true;
+    await postJSON("/api/gate/decide", { id: p.id, action: "send" });
+    S.gate.pending = S.gate.pending.filter((x) => x.id !== p.id);
+    S.gateNote = p.kind === "response" ? "Continuing. The agent will stop again at its next LLM call." : "Sent. Waiting for the model's response…";
+    renderWaitBar(); renderGate(true);
+    $("pendingBtn").hidden = true; $("tabGate").textContent = "LLM calls"; $("tabGate").classList.remove("alert");
+  };
+}
+
+function renderGate(force) {
+  const box = $("gateInner");
+  const p = S.gate && S.gate.pending[0];
+  const id = p ? p.id : null;
+  if (!force && id === S.gateShownId && box.innerHTML) return; // never clobber edits in progress
+  S.gateShownId = id;
+  if (!S.gate) { box.innerHTML = `<div class="empty">No agent is attached to this viewer.</div>`; return; }
+  if (!p) {
+    const note = S.gateNote && S.gate.enabled ? `<div class="notice">${S.gateNote}</div>` : "";
+    box.innerHTML = `<h2>LLM calls</h2>${note}<p class="muted">${S.gate.enabled
+      ? "Stepping is on: the agent stops before each LLM call is sent and again when its response arrives, and waits here for you."
+      : "Turn on <b>step through LLM calls</b> in the header and the agent will stop before every LLM call is sent and again when its response arrives, so you can inspect (and edit) both."}</p>`;
+    return;
+  }
+  S.gateNote = "";
+  const m = p.meta || {};
+  const isResp = p.kind === "response";
+  const task = S.tasks[m.task_id];
+  const phase = `<div class="phase"><span class="${isResp ? "" : "on"}">① Call</span><span class="arrow">→</span><span class="${isResp ? "on" : ""}">② Response</span></div>`;
+  const who = `task <span class="mono">${esc(m.task_id ?? "?")}</span> ${badge(m.role || "?", "llm")}` +
+    (m.attempt && m.attempt !== "initial" ? " " + badge(m.attempt, "warn") : "");
+  const u = m.usage || {};
+  const head = isResp
+    ? `<h2>${badge("response received", "warn")} LLM response · ${who} · cand ${esc(m.candidate_index ?? 0)}</h2>
+       <div class="meta">${esc(m.model)} · ${m.cached ? `${badge("from cache", "ok")} no provider call, 0 tokens spent (originally ${u.prompt_tokens ?? 0} in → ${u.completion_tokens ?? 0} out)` : `${fmtMs(m.latency_ms)} · ${u.prompt_tokens ?? 0} in → ${u.completion_tokens ?? 0} out tokens`}</div>`
+    : `<h2>${badge("about to send", "warn")} LLM call · ${who}</h2>
+       <div class="meta">${esc(m.model)} · ${m.n ? `n=${esc(m.n)} candidate(s) · ` : ""}${p.messages.length} messages · waiting since ${new Date(p.created * 1000).toLocaleTimeString()}</div>`;
+  const help = isResp
+    ? `The model answered; the agent has not used it yet. Read it (edit it if you like), then continue. Edits are traced as "edited by you", with the original kept. Ctrl+Enter continues.`
+    : `Nothing has been sent yet. Edit any message, then send. The trace records exactly what is sent, marked "edited by you". Ctrl+Enter sends.`;
+  const body = isResp
+    ? fold(`Call that was sent (${p.messages.length} messages)`, renderMessages(p.messages)) +
+      `<div class="gatemsg" id="gRespBox"><div class="ghead">${badge("assistant", "llm")} response <span class="muted chars"></span></div>
+        <textarea id="gResp" spellcheck="false" rows="${Math.min(28, Math.max(6, String(p.response).split("\n").length + 1))}">${esc(p.response)}</textarea></div>
+       <div id="gPreview"></div>`
+    : p.messages.map((msg, j) => `<div class="gatemsg" data-j="${j}"><div class="ghead">${badge(msg.role, msg.role === "system" ? "" : "info")} message ${j + 1} <span class="muted chars"></span></div>
+      <textarea spellcheck="false" rows="${Math.min(24, Math.max(4, String(msg.content).split("\n").length + 1))}">${esc(msg.content)}</textarea></div>`).join("");
+  const go1 = isResp ? "Continue" : "Send";
+  box.innerHTML = `${phase}${head}
+    ${task ? fold(`Task ${esc(m.task_id)}: ${esc(oneLine(task.description, 90))}`, pre(task.description)) : ""}
+    <p class="muted">${help}</p>${body}
+    <div class="gateactions">
+      <button type="button" class="primary" id="gSend">${go1}</button>
+      <button type="button" id="gSendAll" title="${go1} and let the rest of the run go without stopping">${go1} &amp; stop stepping</button>
+      <button type="button" id="gReset">Reset edits</button>
+      <span class="grow"></span>
+      <button type="button" class="danger" id="gAbort" title="Raises LLMAborted in the agent, which ends the run">Abort run</button>
+    </div>`;
+
+  let collect;
+  if (isResp) {
+    const area = $("gResp"), boxEl = $("gRespBox");
+    let timer = null;
+    const refresh = () => {
+      const changed = area.value !== String(p.response);
+      boxEl.classList.toggle("changed", changed);
+      boxEl.querySelector(".chars").textContent = `${area.value.length.toLocaleString()} chars${changed ? " · edited" : ""}`;
+      clearTimeout(timer);
+      timer = setTimeout(() => { $("gPreview").innerHTML = renderModelOutput({ response_text: area.value }, { raw: false }); }, 250);
+    };
+    refresh();
+    box.oninput = refresh;
+    collect = () => ({ response: area.value });
+  } else {
+    const areas = [...box.querySelectorAll(".gatemsg")];
+    const refresh = () => areas.forEach((el) => {
+      const t = el.querySelector("textarea");
+      const changed = t.value !== String(p.messages[+el.dataset.j].content);
+      el.classList.toggle("changed", changed);
+      el.querySelector(".chars").textContent = `${t.value.length.toLocaleString()} chars${changed ? " · edited" : ""}`;
+    });
+    refresh();
+    box.oninput = refresh;
+    collect = () => ({ messages: areas.map((el) => ({ role: p.messages[+el.dataset.j].role, content: el.querySelector("textarea").value })) });
+  }
+  const decide = async (body) => {
+    box.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const r = await postJSON("/api/gate/decide", { id: p.id, ...body });
+    if (!r.ok) alert("That call is no longer waiting (it may have been released already).");
+    S.gate.pending = S.gate.pending.filter((x) => x.id !== p.id);
+    $("pendingBtn").hidden = true; $("tabGate").textContent = "LLM calls"; $("tabGate").classList.remove("alert");
+    if (body.stop_pausing || body.action === "abort") {
+      S.gate.enabled = body.action === "abort" ? S.gate.enabled : false;
+      $("gateOn").checked = S.gate.enabled; $("gateCtl").classList.toggle("on", S.gate.enabled);
+      setTab("step"); go(S.visible[S.visible.length - 1]);
+      return;
+    }
+    S.gateNote = isResp ? "Continuing. The agent will stop again at its next LLM call." : "Sent. Waiting for the model's response…";
+    renderGate(true);
+  };
+  $("gSend").onclick = () => decide({ action: "send", ...collect() });
+  $("gSendAll").onclick = () => decide({ action: "send", ...collect(), stop_pausing: true });
+  $("gReset").onclick = () => renderGate(true);
+  $("gAbort").onclick = () => { if (confirm("Abort? The agent run will end with an error.")) decide({ action: "abort" }); };
+  box.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("gSend").click(); } };
+}
+
+// ---- starting runs from the page (only when the server has a launcher) --------------------
+async function pollLaunch() {
+  const l = await fetch("/api/launch").then((r) => r.json()).catch(() => null);
+  const first = S.launch === null;
+  const wasRunning = S.launch && S.launch.running;
+  S.launch = l && l.available ? l : false;
+  $("newRunBtn").hidden = $("tabLaunch").hidden = !S.launch;
+  if (!S.launch) return;
+  $("tabLaunch").textContent = S.launch.running ? "● Run in progress" : "New run";
+  if (first && !S.runs.length) setTab("launch");
+  if (S.tab === "launch") renderLaunch(false);
+  if (wasRunning && !S.launch.running) loadRuns(S.run && S.run.key); // refresh the final status
+  setTimeout(pollLaunch, S.launch.running ? 1500 : 4000);
+}
+function launchStatus() {
+  const l = S.launch;
+  if (!l.last) return "";
+  const p = l.last.params || {};
+  if (l.running) return `<div class="notice">${badge("running", "info")} A run with <b>${esc(p.model)}</b> started ${new Date(l.last.started * 1000).toLocaleTimeString()}. Only one run at a time; a new one can start when it finishes.</div>`;
+  if (l.last.error) return `<div class="notice bad"><b>The last run (${esc(p.model)}) stopped with an error:</b><br><span class="mono">${esc(l.last.error)}</span></div>`;
+  return `<div class="notice">The last run (${esc(p.model)}) finished ${new Date(l.last.finished * 1000).toLocaleTimeString()}. Its result is in the run list.</div>`;
+}
+function renderLaunch(force) {
+  const box = $("launchInner");
+  if (!S.launch) { box.innerHTML = `<div class="empty">This viewer cannot start runs.</div>`; return; }
+  const status = box.querySelector("#launchStatus");
+  if (status && !force) { // keep the user's form input; refresh only the status parts
+    status.innerHTML = launchStatus();
+    $("launchGo").disabled = S.launch.running;
+    return;
+  }
+  const field = (f) => {
+    const id = "lf_" + f.name;
+    let input;
+    if (f.type === "model") {
+      const opts = f.options && f.options.length ? f.options : [f.value];
+      const other = !opts.includes(f.value);
+      input = `<div class="models" role="radiogroup" aria-label="${esc(f.label)}">` +
+        opts.map((o) => `<label class="mopt"><input type="radio" name="${id}" value="${esc(o)}"${o === f.value ? " checked" : ""}> <span class="mono">${esc(o)}</span></label>`).join("") +
+        `<label class="mopt"><input type="radio" name="${id}" value="" id="${id}_otherR"${other ? " checked" : ""}> Other:
+          <input type="text" id="${id}_other" placeholder="provider/model, e.g. openai/…" value="${other ? esc(f.value) : ""}"></label></div>`;
+    } else if (f.type === "textarea") input = `<textarea id="${id}" name="${esc(f.name)}" rows="${f.rows || 6}" spellcheck="false">${esc(f.value)}</textarea>`;
+    else if (f.type === "select") input = `<select id="${id}" name="${esc(f.name)}">` +
+      (f.options || []).map((o) => `<option value="${esc(o)}"${o === f.value ? " selected" : ""}>${esc(o)}</option>`).join("") + `</select>`;
+    else if (f.type === "checkbox") input = `<input type="checkbox" id="${id}" name="${esc(f.name)}"${f.value ? " checked" : ""}>`;
+    else input = `<input type="${f.type === "number" ? "number" : "text"}" id="${id}" name="${esc(f.name)}" value="${esc(f.value)}"` +
+      (f.min != null ? ` min="${f.min}"` : "") + (f.max != null ? ` max="${f.max}"` : "") + (f.step != null ? ` step="${f.step}"` : "") +
+      (f.options ? ` list="${id}_opts" autocomplete="off"` : "") + ">" +
+      (f.options ? `<datalist id="${id}_opts">${f.options.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : "");
+    return `<label for="${id}">${esc(f.label)}</label><div>${input}${f.help ? `<div class="help">${esc(f.help)}</div>` : ""}</div>`;
+  };
+  const main = S.launch.fields.filter((f) => !f.advanced), adv = S.launch.fields.filter((f) => f.advanced);
+  box.innerHTML = `<h2>New run</h2><div id="launchStatus">${launchStatus()}</div>
+    <form class="launch" id="launchForm">${main.map(field).join("")}
+      ${adv.length ? `<details class="fold adv"><summary>Task settings <span class="muted">task description, expected output, temperature, attempts</span></summary><div class="fbody launchgrid">${adv.map(field).join("")}</div></details>` : ""}
+      <div class="actions"><button type="submit" class="primary" id="launchGo"${S.launch.running ? " disabled" : ""}>Start run</button>
+      <button type="button" id="launchReset">Reset to defaults</button><span class="muted" id="launchMsg"></span></div>
+    </form>`;
+  $("launchReset").onclick = () => renderLaunch(true);
+  box.querySelectorAll("[id$='_other']").forEach((t) => (t.onfocus = () => { $(t.id + "R").checked = true; }));
+  $("launchForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const params = {};
+    for (const f of S.launch.fields) {
+      const el = $("lf_" + f.name);
+      if (f.type === "model") {
+        const r = box.querySelector(`input[name="lf_${f.name}"]:checked`);
+        params[f.name] = r && r.value ? r.value : $(`lf_${f.name}_other`).value.trim();
+      } else params[f.name] = f.type === "checkbox" ? el.checked : f.type === "number" ? Number(el.value) : el.value;
+    }
+    $("launchGo").disabled = true; $("launchMsg").textContent = "Starting…";
+    const known = new Set(S.runs.map((r) => r.key));
+    const r = await fetch("/api/launch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params }) })
+      .then(async (x) => ({ ok: x.ok, body: await x.json().catch(() => ({})) }));
+    if (!r.ok) { $("launchMsg").innerHTML = `<span class="bad-text" style="color:var(--bad)">${esc(r.body.error || "Could not start the run.")}</span>`; $("launchGo").disabled = false; return; }
+    S.launch = r.body;
+    $("launchMsg").textContent = "Started. Waiting for its trace…";
+    $("tabLaunch").textContent = "● Run in progress";
+    $("launchStatus").innerHTML = launchStatus();
+    for (let i = 0; i < 60; i++) { // the trace file appears once the agent emits its first event
+      await new Promise((res) => setTimeout(res, 500));
+      S.runs = await fetch("/api/runs").then((x) => x.json()).catch(() => S.runs);
+      const fresh = S.runs.find((x) => !known.has(x.key));
+      if (fresh) { $("launchMsg").textContent = ""; await loadRuns(fresh.key); setTab("step"); return; }
+      const l = await fetch("/api/launch").then((x) => x.json()).catch(() => null);
+      if (l && !l.running) { S.launch = l; renderLaunch(false); $("launchMsg").textContent = ""; return; }
+    }
+    $("launchMsg").textContent = "The run has not written a trace yet; press Rescan in a moment.";
+  };
+}
+
+// ---- wiring ------------------------------------------------------------------------------
+$("runSel").onchange = (e) => loadRun(e.target.value, null);
+$("reloadRuns").onclick = () => loadRuns(S.run && S.run.key);
+$("bFirst").onclick = () => go(S.visible[0]);
+$("bLast").onclick = () => go(S.visible[S.visible.length - 1]);
+$("bPrev").onclick = () => stepBy(-1);
+$("bNext").onclick = () => stepBy(1);
+$("bPlay").onclick = () => togglePlay();
+$("bLlm").onclick = () => jumpWhere((e) => e.event === "llm.request");
+$("bFail").onclick = () => jumpWhere(isFailure);
+$("scrub").oninput = (e) => go(S.visible[+e.target.value]);
+$("speed").onchange = () => { if (S.playing) togglePlay(true); };
+$("noise").onchange = () => { rebuild(); render({ timeline: true }); };
+$("tabStep").onclick = () => setTab("step");
+$("tabFiles").onclick = () => setTab("files");
+$("tabGate").onclick = () => setTab("gate");
+$("tabLaunch").onclick = () => setTab("launch");
+$("newRunBtn").onclick = () => setTab("launch");
+$("pendingBtn").onclick = () => setTab("gate");
+$("gateOn").onchange = async (e) => { const g = await postJSON("/api/gate", { enabled: e.target.checked }); if (S.gate && g.available) { S.gate.enabled = g.enabled; $("gateCtl").classList.toggle("on", g.enabled); if (S.tab === "gate") renderGate(true); } };
+$("timeline").onclick = (e) => { const li = e.target.closest(".step"); if (li) go(+li.dataset.i); };
+$("tree").onclick = (e) => { const n = e.target.closest(".tnode"); if (n && S.tasks[n.dataset.task]) go(S.tasks[n.dataset.task]._i); };
+$("detailInner").onclick = (e) => { const a = e.target.closest("[data-jump]"); if (a) go(+a.dataset.jump); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea") && e.target.type !== "checkbox" && e.target.type !== "range") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === "ArrowRight" || k === "j") stepBy(1);
+  else if (k === "ArrowLeft" || k === "k") stepBy(-1);
+  else if (k === "Home") go(S.visible[0]);
+  else if (k === "End") go(S.visible[S.visible.length - 1]);
+  else if (k === "n") $("bLlm").click();
+  else if (k === "f") $("bFail").click();
+  else if (k === " ") togglePlay();
+  else return;
+  e.preventDefault();
+});
+
+loadRuns(readHash().run).then(pollLaunch);
+pollGate();
+</script>
+</body>
+</html>

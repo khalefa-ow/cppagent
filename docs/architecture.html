@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>cppagent Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column of figures, each a wide scrollable drawing with its claim as caption. */
+:root {
+  --bg: #eef1f3;
+  --panel: #ffffff;
+  --ink: #1a2227;
+  --muted: #55626c;
+  --line: #b9c3ca;
+  --accent: #0b7566;
+  --accent-soft: #dcefeb;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161a; --panel: #192127; --ink: #e2e8ec; --muted: #97a3ab; --line: #3a4852;
+    --accent: #45c9b2; --accent-soft: #163a35; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161a; --panel: #192127; --ink: #e2e8ec; --muted: #97a3ab; --line: #3a4852;
+  --accent: #45c9b2; --accent-soft: #163a35; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--sans); }
+main { max-width: 1000px; margin: 0 auto; padding-inline: 16px; padding-block: 40px 64px; display: grid; gap: 40px; }
+header { display: grid; gap: 8px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-weight: 600; font-size: clamp(28px, 4vw, 38px); line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-weight: 600; font-size: 20px; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); font-size: 16px; }
+code { font: 13.5px var(--mono); }
+section { display: grid; gap: 14px; min-width: 0; }
+figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.scroll svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
+
+/* SVG vocabulary */
+.bx { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.step { fill: var(--bg); stroke: var(--line); }
+.frame { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.hot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+.t { fill: var(--ink); font: 12px var(--sans); }
+.tb { fill: var(--ink); font: 600 13px var(--sans); }
+.tm { fill: var(--muted); font: 11.5px var(--sans); }
+.tc { fill: var(--ink); font: 11.5px var(--mono); }
+.lbl { fill: var(--muted); font: 11px var(--mono); }
+.lbla { fill: var(--accent); font: 500 11px var(--mono); }
+.ar { fill: none; stroke: var(--ink); stroke-width: 1.3; }
+.ara { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.ev { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.mk { fill: var(--ink); }
+.mka { fill: var(--accent); }
+.mkm { fill: var(--muted); }
+
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.rules { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; max-width: 72ch; }
+.rules li { padding-left: 16px; border-left: 2px solid var(--accent); }
+</style>
+<style>*,*::before,*::after{box-sizing:border-box} body{margin:0}</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <div class="eyebrow">cppagent · architecture</div>
+    <h1>Six agents, one run wrapper, one set of shared services</h1>
+    <p class="lede">Every agent takes a <code>Task</code> and returns a <code>TaskResult</code>. They differ only in how they do the code work. Model calls, project access, verification, repair and tracing are shared, so a task is judged the same way whichever agent ran it.</p>
+  </header>
+
+  <section>
+    <h2>1. Layers</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 960 610" role="img" aria-label="The agents run inside BaseAgent._run and reach the outside world only through LM, ToolRegistry and the validation harness; every layer emits trace events.">
+          <defs>
+            <marker id="f1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="f1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mkm" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+
+          <!-- run wrapper with the four agents -->
+          <rect class="frame" x="10" y="10" width="940" height="160" rx="8"/>
+          <text class="tb" x="26" y="34">BaseAgent._run()</text>
+          <text class="tm" x="152" y="34">tracer · ExecutionState · token tally · run.start / run.finish · HTML report · program store</text>
+          <text class="lbla" x="934" y="34" text-anchor="end">repair_loop() shared by all</text>
+
+          <rect class="bx" x="26" y="52" width="212" height="102" rx="6"/>
+          <text class="tb" x="40" y="78">RecursiveCodeAgent</text>
+          <text class="tm" x="40" y="100">plan → decompose → recurse</text>
+          <text class="tm" x="40" y="118">code handlers: best-of-N patches</text>
+          <text class="tm" x="40" y="136">runtime/ · modules/</text>
+
+          <rect class="bx" x="254" y="52" width="212" height="102" rx="6"/>
+          <text class="tb" x="268" y="78">RLMCodeAgent</text>
+          <text class="tm" x="268" y="100">dspy.RLM writes Python</text>
+          <text class="tm" x="268" y="118">in a Deno / Pyodide sandbox</text>
+          <text class="tm" x="268" y="136">rlm/ · tools in rlm/tools.py</text>
+
+          <rect class="bx" x="482" y="52" width="212" height="102" rx="6"/>
+          <text class="tb" x="496" y="78">DSPyCodeAgent</text>
+          <text class="tm" x="496" y="100">dspy.ReAct, one tool per step</text>
+          <text class="tm" x="496" y="118">same tools, run on the host</text>
+          <text class="tm" x="496" y="136">dspyagent/</text>
+
+          <rect class="bx" x="710" y="52" width="212" height="102" rx="6"/>
+          <text class="tb" x="724" y="78">ToolAgent</text>
+          <text class="tm" x="724" y="100">native tool calls, one conversation</text>
+          <text class="tm" x="724" y="118">plan mode · subagents · compaction</text>
+          <text class="tm" x="724" y="136">toolagent/ · cpp_toolkit.py</text>
+
+          <!-- calls into the services -->
+          <line class="ar" x1="155" y1="170" x2="155" y2="238" marker-end="url(#f1a)"/>
+          <text class="lbl" x="163" y="208">complete() / chat()</text>
+          <line class="ar" x1="480" y1="170" x2="480" y2="238" marker-end="url(#f1a)"/>
+          <text class="lbl" x="488" y="208">call(name, args, task)</text>
+          <line class="ar" x1="805" y1="170" x2="805" y2="238" marker-end="url(#f1a)"/>
+          <text class="lbl" x="813" y="208">validate_and_trace()</text>
+
+          <!-- LM -->
+          <rect class="bx" x="10" y="240" width="290" height="170" rx="6"/>
+          <text class="tb" x="26" y="264">LM</text><text class="lbl" x="52" y="264">llm/lm.py</text>
+          <rect class="step" x="26" y="278" width="258" height="32" rx="4"/>
+          <text class="t" x="38" y="298">gate: review / edit request</text>
+          <line class="ar" x1="155" y1="310" x2="155" y2="320" marker-end="url(#f1a)"/>
+          <rect class="step" x="26" y="322" width="258" height="32" rx="4"/>
+          <text class="t" x="38" y="342">answer cache (hit → replay)</text>
+          <line class="ar" x1="155" y1="354" x2="155" y2="364" marker-end="url(#f1a)"/>
+          <rect class="step" x="26" y="366" width="258" height="32" rx="4"/>
+          <text class="t" x="38" y="386">litellm → parse, one repair retry</text>
+
+          <!-- ToolRegistry -->
+          <rect class="bx" x="335" y="240" width="290" height="170" rx="6"/>
+          <text class="tb" x="351" y="264">ToolRegistry</text><text class="lbl" x="448" y="264">tools/registry.py</text>
+          <rect class="step" x="351" y="278" width="258" height="32" rx="4"/>
+          <text class="t" x="363" y="298">allowed_tools check (denial traced)</text>
+          <line class="ar" x1="480" y1="310" x2="480" y2="320" marker-end="url(#f1a)"/>
+          <rect class="step" x="351" y="322" width="258" height="32" rx="4"/>
+          <text class="t" x="363" y="342">JSON Schema argument check</text>
+          <line class="ar" x1="480" y1="354" x2="480" y2="364" marker-end="url(#f1a)"/>
+          <rect class="step" x="351" y="366" width="258" height="32" rx="4"/>
+          <text class="t" x="363" y="386">tool: patch · compile · run · symbols</text>
+
+          <!-- Harness -->
+          <rect class="bx" x="660" y="240" width="290" height="170" rx="6"/>
+          <text class="tb" x="676" y="264">Validation harness</text><text class="lbl" x="812" y="264">validation/</text>
+          <rect class="step" x="676" y="278" width="258" height="32" rx="4"/>
+          <text class="t" x="688" y="298">build (CMake)</text>
+          <line class="ar" x1="805" y1="310" x2="805" y2="320" marker-end="url(#f1a)"/>
+          <rect class="step" x="676" y="322" width="258" height="32" rx="4"/>
+          <text class="t" x="688" y="342">run inputs.target_name</text>
+          <line class="ar" x1="805" y1="354" x2="805" y2="364" marker-end="url(#f1a)"/>
+          <rect class="step" x="676" y="366" width="258" height="32" rx="4"/>
+          <text class="t" x="688" y="386">compare $run_output vs expected</text>
+
+          <!-- outside world -->
+          <line class="ar" x1="155" y1="410" x2="155" y2="468" marker-end="url(#f1a)"/>
+          <text class="lbl" x="163" y="444">HTTP, skipped on hit</text>
+          <rect class="bx" x="10" y="470" width="290" height="56" rx="6"/>
+          <text class="tb" x="26" y="494">LLM provider</text>
+          <text class="tm" x="26" y="513">any LiteLLM model, resolved per Role</text>
+
+          <line class="ar" x1="480" y1="410" x2="480" y2="468" marker-end="url(#f1a)"/>
+          <text class="lbl" x="488" y="444">read · patch</text>
+          <line class="ar" x1="805" y1="410" x2="805" y2="468" marker-end="url(#f1a)"/>
+          <text class="lbl" x="813" y="444">build · run</text>
+          <rect class="bx" x="335" y="470" width="615" height="56" rx="6"/>
+          <text class="tb" x="351" y="494">CPPProject</text>
+          <text class="tm" x="351" y="513">code_intel: cpplib | codebase-memory  ·  patch.py  ·  exec_runner.py  ·  compile diagnostics</text>
+
+          <!-- tracing -->
+          <line class="ev" x1="317" y1="170" x2="317" y2="560" marker-end="url(#f1m)"/>
+          <rect class="step" x="10" y="562" width="940" height="38" rx="6"/>
+          <text class="t" x="26" y="586">Tracer ← typed events from every layer  →  .cppagent/traces/run_NNNNNN.jsonl  →  viewer.html (web.py live, html.py static)</text>
+        </svg>
+      </div>
+      <figcaption>Agents never call LiteLLM, the compiler or the file system directly. Model calls go through <code>LM</code>, which gives every agent the same cache, step-through gate and token accounting. Project access goes through <code>ToolRegistry</code>, which enforces <code>allowed_tools</code>. Checking is done by the harness after the work, never by the agent. EvolveAgent (<code>evolveagent/</code>) and SkyDiscoverAgent (<code>skydiscoveragent/</code>), not drawn above, run inside the same wrapper and use the same three services. The wrapper also keeps a program store in <code>.cppagent/programs/</code> (<code>runtime/programs.py</code>): the code of every attempt (first try and each fix round, passed or failed) is recorded and summarized for the next run, a failed run after a passed one is put back to the latest passed program, and a speed task starts from the fastest correct program of its own stage and the stage before it.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>2. One task in RecursiveCodeAgent</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 960 430" role="img" aria-label="run_task: cache lookup, then a code handler or the planner, then validation; a failure becomes a repair task that goes back through run_task.">
+          <defs>
+            <marker id="f2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="f2c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mka" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+
+          <!-- cache -->
+          <rect class="step" x="10" y="60" width="140" height="44" rx="6"/>
+          <text class="t" x="80" y="87" text-anchor="middle">return cached result</text>
+          <line class="ar" x1="80" y1="150" x2="80" y2="106" marker-end="url(#f2a)"/>
+          <text class="lbl" x="88" y="132">hit</text>
+          <rect class="bx" x="10" y="150" width="140" height="52" rx="6"/>
+          <text class="tb" x="80" y="172" text-anchor="middle">task cache</text>
+          <text class="tm" x="80" y="190" text-anchor="middle">task + context + source</text>
+
+          <line class="ar" x1="150" y1="176" x2="188" y2="176" marker-end="url(#f2a)"/>
+          <text class="lbl" x="169" y="168" text-anchor="middle">miss</text>
+
+          <!-- dispatch -->
+          <rect class="bx" x="190" y="150" width="130" height="52" rx="6"/>
+          <text class="tb" x="255" y="172" text-anchor="middle">handler for</text>
+          <text class="tb" x="255" y="190" text-anchor="middle">task.type?</text>
+
+          <path class="ar" d="M320,176 H340 V76 H358" marker-end="url(#f2a)"/>
+          <text class="lbl" x="346" y="120">yes</text>
+          <path class="ar" d="M320,176 H340 V276 H358" marker-end="url(#f2a)"/>
+          <text class="lbl" x="346" y="236">no</text>
+
+          <rect class="bx" x="360" y="50" width="200" height="52" rx="6"/>
+          <text class="tb" x="374" y="72">code handler</text>
+          <text class="tm" x="374" y="90">generate · fix · optimize, best-of-N</text>
+
+          <rect class="bx" x="360" y="250" width="200" height="52" rx="6"/>
+          <text class="tb" x="374" y="272">Planner (LLM)</text>
+          <text class="tm" x="374" y="290">validate_plan, at most 2 tries</text>
+
+          <path class="ar" d="M560,276 H580 V222 H598" marker-end="url(#f2a)"/>
+          <path class="ar" d="M580,276 V290 H598" marker-end="url(#f2a)"/>
+          <rect class="bx" x="600" y="200" width="170" height="44" rx="6"/>
+          <text class="t" x="614" y="226">leaf: one tool call</text>
+          <rect class="hot" x="600" y="262" width="170" height="56" rx="6"/>
+          <text class="t" x="614" y="284">subtasks: run_task each</text>
+          <text class="tm" x="614" y="303">dependency order, synthesize</text>
+
+          <!-- merge into validation -->
+          <path class="ar" d="M560,76 H790 V176" />
+          <path class="ar" d="M770,222 H790" />
+          <path class="ar" d="M770,290 H790 V176" />
+          <line class="ar" x1="790" y1="176" x2="808" y2="176" marker-end="url(#f2a)"/>
+
+          <rect class="bx" x="810" y="150" width="140" height="52" rx="6"/>
+          <text class="tb" x="880" y="172" text-anchor="middle">validate</text>
+          <text class="tm" x="880" y="190" text-anchor="middle">build · run · compare</text>
+
+          <line class="ar" x1="880" y1="150" x2="880" y2="106" marker-end="url(#f2a)"/>
+          <text class="lbl" x="888" y="132">passed</text>
+          <rect class="step" x="810" y="60" width="140" height="44" rx="6"/>
+          <text class="t" x="880" y="87" text-anchor="middle">cache store, return</text>
+
+          <!-- repair -->
+          <line class="ara" x1="880" y1="202" x2="880" y2="348" marker-end="url(#f2c)"/>
+          <text class="lbla" x="888" y="280">failed,</text>
+          <text class="lbla" x="888" y="294">attempts</text>
+          <text class="lbla" x="888" y="308">left</text>
+          <rect class="hot" x="600" y="350" width="350" height="56" rx="6"/>
+          <text class="tb" x="614" y="372">repair_loop → fix_code / optimize_code</text>
+          <text class="tm" x="614" y="391">a sibling task 1.2, 1.3, … with the latest failure</text>
+          <path class="ara" d="M600,378 H80 V204" marker-end="url(#f2c)"/>
+          <text class="lbla" x="340" y="370" text-anchor="middle">run_task(repair): the same pipeline, validated again</text>
+        </svg>
+      </div>
+      <figcaption>Code tasks skip planning and go straight to their handler. Plans contain code work only: <code>validate_plan</code> rejects compile, run and compare steps, because validation runs them anyway. The two teal paths are the recursion: subtasks, and repairs that re-enter <code>run_task</code>. Before the handler or the planner, a task judged on speed (a <code>PERFORMANCE</code> check, <code>inputs.iterations</code> or <code>inputs.metric</code>) gets the unchanged program built and timed once per run (<code>with_baseline</code>: a warm-up run, then the fastest of several), and that measurement goes into its description and every subtask's, so a plan never starts by rewriting an unmeasured program. Each named case of the task (<code>taskspec.py</code>: its own arguments and expected output) is a check of its own.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>3. The repair loop</h2>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 960 150" role="img" aria-label="A failed attempt becomes a repair task carrying the task, the latest failure and a history of earlier attempts, until one passes or max_attempts is reached.">
+          <defs>
+            <marker id="f3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mka" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="bx" x="10" y="30" width="260" height="84" rx="6"/>
+          <text class="tc" x="24" y="54">task 1 · attempt 1</text>
+          <text class="tm" x="24" y="76">the original work</text>
+          <text class="tm" x="24" y="98">✗ compare_output: expected 55, got 45</text>
+
+          <line class="ara" x1="270" y1="72" x2="343" y2="72" marker-end="url(#f3a)"/>
+          <text class="lbla" x="306" y="62" text-anchor="middle">failure</text>
+
+          <rect class="bx" x="345" y="30" width="260" height="84" rx="6"/>
+          <text class="tc" x="359" y="54">task 1.2 · fix_code · attempt 2</text>
+          <text class="tm" x="359" y="76">carries: task + latest failure in full</text>
+          <text class="tm" x="359" y="98">✗ still fails → one line in the history</text>
+
+          <line class="ara" x1="605" y1="72" x2="678" y2="72" marker-end="url(#f3a)"/>
+          <text class="lbla" x="641" y="62" text-anchor="middle">failure</text>
+
+          <rect class="hot" x="680" y="30" width="270" height="84" rx="6"/>
+          <text class="tc" x="694" y="54">task 1.3 · fix_code · attempt 3</text>
+          <text class="tm" x="694" y="76">carries: task + failure + history</text>
+          <text class="t" x="694" y="98">✓ passes → returned as task 1</text>
+        </svg>
+      </div>
+      <figcaption><code>task.max_attempts</code> is the only bound, and the first try counts as one. Repairs never repair themselves. The loop is the same <code>repair_loop()</code> for every agent; what differs is how each agent runs a repair. An attempt that leaves the failure exactly the same hands the symbols it aimed at to the next one as <code>ruled_out_symbols</code> (a hint, not a ranking). For a wrong output, which names no file and line, <code>fix_code</code> first runs a debug probe: a temporary copy of one file with <code>PROBE</code> prints on stderr, built, run on the failing input and restored; the failure analysis then reads the source and the probe's output.</figcaption>
+    </figure>
+
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Agent</th><th>A repair runs as</th><th>Model roles</th></tr></thead>
+        <tbody>
+          <tr><td>RecursiveCodeAgent</td><td>a sibling task through <code>run_task</code>, planned and validated like any other</td><td><code>planner</code> <code>coder</code> <code>repair</code> <code>optimizer</code> <code>context</code></td></tr>
+          <tr><td>RLMCodeAgent</td><td>a fresh <code>dspy.RLM</code> run, traced as child 1.1, 1.2, … of the root</td><td><code>rlm</code>, <code>rlm_sub</code> for <code>llm_query()</code></td></tr>
+          <tr><td>DSPyCodeAgent</td><td>a fresh <code>dspy.ReAct</code> run, traced as a child of the root</td><td><code>dspy</code></td></tr>
+          <tr><td>ToolAgent</td><td>a new user message in the same conversation, so the model keeps what it learned</td><td><code>tool</code>, <code>tool_sub</code> for subagents</td></tr>
+          <tr><td>EvolveAgent</td><td>more search iterations that continue the same population</td><td><code>evolve</code></td></tr>
+          <tr><td>SkyDiscoverAgent</td><td>a new SkyDiscover run seeded with the best candidate so far</td><td><code>skydiscover</code>, else <code>evolve</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Rules that hold across the codebase</h2>
+    <ul class="rules">
+      <li><strong>Verification is never planned.</strong> Tasks declare <code>ValidationSpec</code>s, and the harness builds, runs and compares after the work. <code>"$run_output"</code> means build and run now.</li>
+      <li><strong>Every model call goes through <code>LM</code>.</strong> That is what keeps the cache, the gate, the viewer and token usage working for a new agent.</li>
+      <li><strong>Every project or outside-world access goes through <code>ToolRegistry</code>.</strong> ToolAgent only offers a tool when the registry tools behind it are allowed.</li>
+      <li><strong>Every trace event is a typed class</strong> in <code>trace/events.py</code>, and <code>viewer.html</code> is the only renderer, so a new event type needs support there.</li>
+      <li><strong>Every attempt's program is stored</strong> in <code>.cppagent/programs/</code>; a failed run after a passed one is reverted to the latest passed program (<code>BaseAgent.revert_failed_runs</code>), and a speed task starts from the fastest correct eligible stored program (<code>choose_start</code>). With a speed goal (<code>min_speedup</code>, timed by the harness on wall time or on the program's own stderr <code>metric</code>) the repair loop keeps optimizing the fastest correct program of the run until the goal or <code>max_attempts</code> (<code>BestAttempt</code>; "faster" means beyond the noise margin). <code>optimize_code</code> times every correct candidate and keeps the fastest. Only code files are handled, never data or build trees.</li>
+      <li><strong><code>ExecutionState</code> is threaded through everything:</strong> project, models, tracer, cache, task registry, recursion depth and handlers.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
